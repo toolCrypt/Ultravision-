@@ -433,6 +433,10 @@
             transform: translateY(-2px);
             box-shadow: 0 4px 12px rgba(0,0,0,0.2);
         }
+        .action-card.active-mode {
+            border-color: var(--cy-neon);
+            box-shadow: 0 0 0 1px var(--cy-neon);
+        }
         .action-card.disabled { opacity: 0.4; cursor: not-allowed; }
         .action-card.loading { border-color: var(--cy-text); animation: pulse-border 1.5s ease-in-out infinite; }
         @keyframes pulse-border { 0%,100%{ border-color: var(--cy-border2); } 50%{ border-color: var(--cy-text); } }
@@ -659,12 +663,12 @@
 
                         <div class="config-panel">
                             <h2>🧮</h2>
-                            <p style="font-size: 12px; color: var(--ai-muted); margin-bottom: 14px;">Relatório educacional baseado em modelagem matemática e probabilística com arquitetura multiagente determinística (Coletor + 5 Especialistas + Sintetizador).</p>
+                            <p style="font-size: 12px; color: var(--ai-muted); margin-bottom: 14px;">Relatório educacional baseado em modelagem matemática e probabilística com arquitetura multiagente determinística (Coletor + 5 Especialistas + Sintetizador) — sessões separadas para Intraday (15m/1H) e Swing/Posição (4H/1D).</p>
                         </div>
 
                         <div class="result-panel" id="resultPanel">
                             <div class="result-panel-header">
-                                <h3>📑 Relatório</h3>
+                                <h3 id="resultPanelTitle">📑 Relatório</h3>
                                 <div style="display:flex;gap:8px;">
                                     <button class="copy-btn" onclick="copyResult()">Copiar</button>
                                     <button class="copy-btn" onclick="document.getElementById('resultPanel').classList.remove('visible')">Fechar</button>
@@ -678,10 +682,15 @@
                                 Vá para a opção Simular Staking. (Clique aqui)
                             </div>
                             <div class="action-bar">
-                                <div class="action-card" id="cardAnalise" onclick="runAnalysis()">
-                                    <div class="action-icon">📃️</div>
-                                    <div class="action-label" id="labelAnalise">Gerar Relatório</div>
-                                    <div class="action-sub">Cálculo Matemático</div>
+                                <div class="action-card active-mode" id="cardAnaliseIntraday" onclick="runAnalysis('intraday')">
+                                    <div class="action-icon">⚡</div>
+                                    <div class="action-label" id="labelAnaliseIntraday">Sessão Intraday</div>
+                                    <div class="action-sub">15m / 1H · Cálculo Matemático</div>
+                                </div>
+                                <div class="action-card" id="cardAnaliseSwing" onclick="runAnalysis('swing')">
+                                    <div class="action-icon">🧭</div>
+                                    <div class="action-label" id="labelAnaliseSwing">Sessão Swing / Posição</div>
+                                    <div class="action-sub">4H / 1D · Cálculo Matemático</div>
                                 </div>
                             </div>
                         </div>
@@ -1739,6 +1748,8 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 document.getElementById('relatorioTXTBox').value = '';
                 document.getElementById('relatorioContainer').style.display = 'none';
                 localStorage.removeItem('cryptoUltimaAnaliseIA');
+                localStorage.removeItem('cryptoUltimaAnaliseIA_intraday');
+                localStorage.removeItem('cryptoUltimaAnaliseIA_swing');
                 carregarDados(); atualizarDashboard();
                 if(document.getElementById('registro').style.display === 'block' && !modoApenasLeitura){ adicionarLinha(); }
             });
@@ -1789,15 +1800,20 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             if (globalCooldown > 0) return;
             globalCooldown = 15;
             
-            const cardAnalise = document.getElementById('cardAnalise');
-            const labelAnalise = document.getElementById('labelAnalise');
-            const origText = 'Gerar Relatório';
+            const cardIntraday = document.getElementById('cardAnaliseIntraday');
+            const cardSwing = document.getElementById('cardAnaliseSwing');
+            const labelIntraday = document.getElementById('labelAnaliseIntraday');
+            const labelSwing = document.getElementById('labelAnaliseSwing');
+            const origIntraday = 'Sessão Intraday';
+            const origSwing = 'Sessão Swing / Posição';
 
-            if (cardAnalise) cardAnalise.classList.add('disabled');
+            if (cardIntraday) cardIntraday.classList.add('disabled');
+            if (cardSwing) cardSwing.classList.add('disabled');
 
             const updateText = (seconds) => {
                 const text = `⏳ Aguarde (${seconds}s)`;
-                if (labelAnalise) labelAnalise.textContent = text;
+                if (labelIntraday) labelIntraday.textContent = text;
+                if (labelSwing) labelSwing.textContent = text;
             };
 
             updateText(globalCooldown);
@@ -1811,10 +1827,13 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     globalCooldown = 0;
                     
                     if (currentCrypto.symbol !== 'BNSOLUSDT' && currentCrypto.symbol !== 'WBETHUSDT') {
-                        if (labelAnalise) labelAnalise.textContent = origText;
-                        if (cardAnalise) cardAnalise.classList.remove('disabled');
+                        if (labelIntraday) labelIntraday.textContent = origIntraday;
+                        if (labelSwing) labelSwing.textContent = origSwing;
+                        if (cardIntraday) cardIntraday.classList.remove('disabled');
+                        if (cardSwing) cardSwing.classList.remove('disabled');
                     } else {
-                        if (labelAnalise) labelAnalise.textContent = '❌';
+                        if (labelIntraday) labelIntraday.textContent = '❌';
+                        if (labelSwing) labelSwing.textContent = '❌';
                     }
                 }
             }, 1000);
@@ -1855,9 +1874,24 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
         let aiState = {
             collectingData: false,
             runningAnalysis: false,
+            reportMode: 'intraday',
             rawDataText: '',
             structuredData: null
         };
+
+        function setSessionModeUI(mode) {
+            aiState.reportMode = mode === 'swing' ? 'swing' : 'intraday';
+            const cardIntraday = document.getElementById('cardAnaliseIntraday');
+            const cardSwing = document.getElementById('cardAnaliseSwing');
+            const titleEl = document.getElementById('resultPanelTitle');
+            if (cardIntraday) cardIntraday.classList.toggle('active-mode', aiState.reportMode === 'intraday');
+            if (cardSwing) cardSwing.classList.toggle('active-mode', aiState.reportMode === 'swing');
+            if (titleEl) {
+                titleEl.textContent = aiState.reportMode === 'swing'
+                    ? '📑 Relatório — Swing / Posição (4H / 1D)'
+                    : '📑 Relatório — Intraday (15m / 1H)';
+            }
+        }
 
         function abrirAgente(coinId) {
             if (coinId === 'BNSOL' || coinId === 'WBETH' || coinId === 'STAKING_CALC') {
@@ -1879,13 +1913,18 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             document.getElementById('stakingWarningBox').style.display = 'none';
             document.getElementById('agentYieldInfo').style.display = 'none';
             
-            document.getElementById('cardAnalise').style.pointerEvents = 'auto';
-            document.getElementById('labelAnalise').textContent = 'Gerar Relatório';
+            document.getElementById('cardAnaliseIntraday').style.pointerEvents = 'auto';
+            document.getElementById('cardAnaliseSwing').style.pointerEvents = 'auto';
+            document.getElementById('labelAnaliseIntraday').textContent = 'Sessão Intraday';
+            document.getElementById('labelAnaliseSwing').textContent = 'Sessão Swing / Posição';
+            setSessionModeUI('intraday');
 
             if (globalCooldown === 0) {
-                document.getElementById('cardAnalise').classList.remove('disabled');
+                document.getElementById('cardAnaliseIntraday').classList.remove('disabled');
+                document.getElementById('cardAnaliseSwing').classList.remove('disabled');
             } else {
-                document.getElementById('cardAnalise').classList.add('disabled');
+                document.getElementById('cardAnaliseIntraday').classList.add('disabled');
+                document.getElementById('cardAnaliseSwing').classList.add('disabled');
             }
 
             ['dex24h','tvl','stablecoins','stablecoinFlow','fees','feesStatus','oi','cvd','lsRatio','lsSplit','bookBid','bookAsk'].forEach(id => {
@@ -2067,6 +2106,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 atr1h: null,
                 atr4h: null,
                 candle1h: null,
+                candle4h: null,
                 candle1d: null,
                 isWeekend: [0, 6].includes(new Date().getDay()),
                 missingData: []
@@ -2298,7 +2338,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     
                     report.push(`📅 ${l} (n=${p.length}) | 💰 $${fmt(pr,2)} | RSI: ${rsi !== null ? rsi.toFixed(1) : 'N/D'} | ATR(14): ${atr !== null ? '$' + fmt(atr,2) : 'N/D'} | EMA9/21/50/200: ${fmt(ema9,2)} / ${fmt(ema21,2)} / ${fmt(ema50,2)} / ${fmt(ema200,2)}`);
                     
-                    if (tf === '1h' || tf === '1d') {
+                    if (tf === '1h' || tf === '4h' || tf === '1d') {
                         const atual = k[k.length - 1];
                         const anterior = k[k.length - 2];
                         
@@ -2317,6 +2357,21 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                             };
                             candleAnatomy.push(`- Candle 1 Hora (Atual)    : Abertura: $${fmt(parseFloat(atual[1]),4)} | Máxima: $${fmt(parseFloat(atual[2]),4)} | Mínima: $${fmt(parseFloat(atual[3]),4)} | Último Preço: $${fmt(parseFloat(atual[4]),4)}`);
                             candleAnatomy.push(`- Candle 1 Hora (Anterior) : Abertura: $${fmt(parseFloat(anterior[1]),4)} | Máxima: $${fmt(parseFloat(anterior[2]),4)} | Mínima: $${fmt(parseFloat(anterior[3]),4)} | Fechamento: $${fmt(parseFloat(anterior[4]),4)}`);
+                        } else if (tf === '4h') {
+                            structured.candle4h = {
+                                atualOpen: parseFloat(atual[1]),
+                                atualHigh: parseFloat(atual[2]),
+                                atualLow: parseFloat(atual[3]),
+                                atualClose: parseFloat(atual[4]),
+                                antOpen: parseFloat(anterior[1]),
+                                antHigh: parseFloat(anterior[2]),
+                                antLow: parseFloat(anterior[3]),
+                                antClose: parseFloat(anterior[4]),
+                                recentLow: recentLow,
+                                recentHigh: recentHigh
+                            };
+                            candleAnatomy.push(`- Candle 4 Horas (Atual)   : Abertura: $${fmt(parseFloat(atual[1]),4)} | Máxima: $${fmt(parseFloat(atual[2]),4)} | Mínima: $${fmt(parseFloat(atual[3]),4)} | Último Preço: $${fmt(parseFloat(atual[4]),4)}`);
+                            candleAnatomy.push(`- Candle 4 Horas (Anterior): Abertura: $${fmt(parseFloat(anterior[1]),4)} | Máxima: $${fmt(parseFloat(anterior[2]),4)} | Mínima: $${fmt(parseFloat(anterior[3]),4)} | Fechamento: $${fmt(parseFloat(anterior[4]),4)}`);
                         } else if (tf === '1d') {
                             structured.candle1d = {
                                 antOpen: parseFloat(anterior[1]),
@@ -2350,74 +2405,101 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             aiToast(`✅ Dados de ${currentCrypto.name} coletados!`);
         }
 
-        function gerarRelatorioDeterministico(d) {
+        function gerarRelatorioDeterministico(d, mode = 'intraday') {
+            const isSwing = mode === 'swing';
+            const modeLabel = isSwing ? 'SWING / POSIÇÃO (4H/1D)' : 'INTRADAY (15m/1H)';
+
             const tf15m = d.timeframes['15m'] || {};
             const tf1h = d.timeframes['1h'] || {};
             const tf4h = d.timeframes['4h'] || {};
             const tf1d = d.timeframes['1d'] || {};
-            const preco = tf1h.price || tf4h.price || tf15m.price || d.topBid || 0;
+            const tf1w = d.timeframes['1w'] || {};
+
+            const baseTf = isSwing ? tf4h : tf1h;
+            const macroTf = isSwing ? tf1d : tf4h;
+            const execTf = isSwing ? tf1h : tf15m;
+
+            const preco = baseTf.price || tf1h.price || tf4h.price || tf15m.price || d.topBid || 0;
             const decPreco = (preco > 0 && preco < 1.0) ? 4 : 2;
             const fmtP = (val) => (typeof val === 'number' && Number.isFinite(val)) ? fmtUsdDot(val, decPreco) : 'N/A';
 
+            const hasRsiBase = typeof baseTf.rsi === 'number' && Number.isFinite(baseTf.rsi);
+            const rsiBase = hasRsiBase ? baseTf.rsi : null;
+            const hasRsiMacro = typeof macroTf.rsi === 'number' && Number.isFinite(macroTf.rsi);
+            const rsiMacro = hasRsiMacro ? macroTf.rsi : null;
             const hasRsi1h = typeof tf1h.rsi === 'number' && Number.isFinite(tf1h.rsi);
             const rsi1h = hasRsi1h ? tf1h.rsi : null;
             const hasRsi1d = typeof tf1d.rsi === 'number' && Number.isFinite(tf1d.rsi);
             const rsi1d = hasRsi1d ? tf1d.rsi : null;
-            const hasRsi4h = typeof tf4h.rsi === 'number' && Number.isFinite(tf4h.rsi);
-            const rsi4h = hasRsi4h ? tf4h.rsi : null;
 
-            const ema9 = tf1h.ema9;
-            const ema21 = tf1h.ema21;
-            const ema50 = tf1h.ema50;
-            const ema200 = tf1h.ema200;
+            const ema9 = baseTf.ema9;
+            const ema21 = baseTf.ema21;
+            const ema50 = baseTf.ema50;
+            const ema200 = baseTf.ema200;
 
             let atrBase = null;
             let atrOrigem = 'ausente';
-            if (typeof d.atr1h === 'number' && d.atr1h > 0) {
-                atrBase = d.atr1h;
-                atrOrigem = 'ATR(14) 1H';
-            } else if (typeof d.atr4h === 'number' && d.atr4h > 0) {
-                atrBase = d.atr4h;
-                atrOrigem = 'ATR(14) 4H';
-            } else if (preco > 0) {
-                atrBase = preco * 0.015;
-                atrOrigem = '1,50% do preço';
+            if (isSwing) {
+                if (typeof d.atr4h === 'number' && d.atr4h > 0) {
+                    atrBase = d.atr4h;
+                    atrOrigem = 'ATR(14) 4H';
+                } else if (typeof d.atr1h === 'number' && d.atr1h > 0) {
+                    atrBase = d.atr1h;
+                    atrOrigem = 'ATR(14) 1H';
+                } else if (preco > 0) {
+                    atrBase = preco * 0.025;
+                    atrOrigem = '2,50% do preço';
+                }
+            } else {
+                if (typeof d.atr1h === 'number' && d.atr1h > 0) {
+                    atrBase = d.atr1h;
+                    atrOrigem = 'ATR(14) 1H';
+                } else if (typeof d.atr4h === 'number' && d.atr4h > 0) {
+                    atrBase = d.atr4h;
+                    atrOrigem = 'ATR(14) 4H';
+                } else if (preco > 0) {
+                    atrBase = preco * 0.015;
+                    atrOrigem = '1,50% do preço';
+                }
             }
 
             // -----------------------------------------------------------------
             // [Ag1 - 👽 Técnico EMAs] (Exclusivo EMAs 9/21/50/200 e dinâmicas)
             // -----------------------------------------------------------------
             let ag1 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (EMAs indisponíveis).' };
-            const hasAnyEma = [ema9, ema21, ema50, ema200, tf4h.ema21, tf4h.ema50, tf4h.ema200].some(v => typeof v === 'number' && Number.isFinite(v) && v > 0);
+            const hasAnyEma = [ema9, ema21, ema50, ema200, macroTf.ema21, macroTf.ema50, macroTf.ema200].some(v => typeof v === 'number' && Number.isFinite(v) && v > 0);
             if (preco > 0 && hasAnyEma) {
                 const stackedBull = (ema9 && ema21 && ema50 && preco > ema9 && ema9 > ema21 && ema21 > ema50);
                 const stackedBear = (ema9 && ema21 && ema50 && preco < ema9 && ema9 < ema21 && ema21 < ema50);
                 const above200 = (ema200 && ema200 > 0) ? preco >= ema200 : null;
-                const ref4hAbove200 = (tf4h.price && tf4h.ema200 && tf4h.ema200 > 0) ? (tf4h.price >= tf4h.ema200 ? 1 : -1) : 0;
+                const refMacroAbove200 = (macroTf.price && macroTf.ema200 && macroTf.ema200 > 0) ? (macroTf.price >= macroTf.ema200 ? 1 : -1) : 0;
+                const refWeeklyAbove200 = (isSwing && tf1w.price && tf1w.ema200 && tf1w.ema200 > 0) ? (tf1w.price >= tf1w.ema200 ? 1 : -1) : 0;
 
                 if (stackedBull) {
                     let c = 0.76;
                     if (above200 === true) c += 0.08;
                     else if (above200 === false) c -= 0.08;
-                    if (ref4hAbove200 === 1) c += 0.05;
-                    else if (ref4hAbove200 === -1) c -= 0.08;
+                    if (refMacroAbove200 === 1) c += 0.05;
+                    else if (refMacroAbove200 === -1) c -= 0.08;
+                    if (refWeeklyAbove200 === 1) c += 0.03;
                     ag1 = {
                         valid: true,
                         dir: 1,
                         conv: Math.max(0.45, Math.min(0.95, c)),
-                        resumo: `Hierarquia altista no 1H (EMA9 > EMA21 > EMA50${above200 === true ? ' acima da EMA200' : (above200 === false ? ' abaixo da EMA200' : '')}; 4H ${ref4hAbove200 >= 0 ? 'acima' : 'abaixo'} da EMA200 4H).`
+                        resumo: `Hierarquia altista no ${isSwing ? '4H' : '1H'} (EMA9 > EMA21 > EMA50${above200 === true ? ' acima da EMA200' : (above200 === false ? ' abaixo da EMA200' : '')}; ${isSwing ? '1D' : '4H'} ${refMacroAbove200 >= 0 ? 'acima' : 'abaixo'} da EMA200).`
                     };
                 } else if (stackedBear) {
                     let c = 0.76;
                     if (above200 === false) c += 0.08;
                     else if (above200 === true) c -= 0.08;
-                    if (ref4hAbove200 === -1) c += 0.05;
-                    else if (ref4hAbove200 === 1) c -= 0.08;
+                    if (refMacroAbove200 === -1) c += 0.05;
+                    else if (refMacroAbove200 === 1) c -= 0.08;
+                    if (refWeeklyAbove200 === -1) c += 0.03;
                     ag1 = {
                         valid: true,
                         dir: -1,
                         conv: Math.max(0.45, Math.min(0.95, c)),
-                        resumo: `Hierarquia baixista no 1H (EMA9 < EMA21 < EMA50${above200 === false ? ' abaixo da EMA200' : (above200 === true ? ' acima da EMA200' : '')}; 4H ${ref4hAbove200 <= 0 ? 'abaixo' : 'acima'} da EMA200 4H).`
+                        resumo: `Hierarquia baixista no ${isSwing ? '4H' : '1H'} (EMA9 < EMA21 < EMA50${above200 === false ? ' abaixo da EMA200' : (above200 === true ? ' acima da EMA200' : '')}; ${isSwing ? '1D' : '4H'} ${refMacroAbove200 <= 0 ? 'abaixo' : 'acima'} da EMA200).`
                     };
                 } else {
                     const spreadDir = (ema9 && ema21) ? (ema9 > ema21 ? 1 : (ema9 < ema21 ? -1 : 0)) : (above200 !== null ? (above200 ? 1 : -1) : 0);
@@ -2425,7 +2507,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                         valid: true,
                         dir: spreadDir,
                         conv: 0.48,
-                        resumo: `EMAs 9/21/50/200 entrelaçadas em transição (EMA9 ${ema9 && ema21 ? (ema9 >= ema21 ? '>=' : '<') + ' EMA21' : 'parcial'}; suporte/resistência dinâmico em ${fmtP(ema21 || ema50 || ema200)}).`
+                        resumo: `EMAs 9/21/50/200 entrelaçadas em transição no ${isSwing ? '4H' : '1H'} (EMA9 ${ema9 && ema21 ? (ema9 >= ema21 ? '>=' : '<') + ' EMA21' : 'parcial'}; suporte/resistência dinâmico em ${fmtP(ema21 || ema50 || ema200)}).`
                     };
                 }
             }
@@ -2433,9 +2515,10 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             // -----------------------------------------------------------------
             // [Ag2 - 🐸 Price Action] (Exclusivo candles, pavios e níveis estáticos)
             // -----------------------------------------------------------------
-            let ag2 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (anatomia de candle 1H ausente).' };
-            if (d.candle1h && preco > 0) {
-                const c = d.candle1h;
+            let ag2 = { valid: false, dir: 0, conv: 0.0, resumo: `Dado indisponível — peso anulado (anatomia de candle ${isSwing ? '4H' : '1H'} ausente).` };
+            const candleRef = isSwing ? d.candle4h : d.candle1h;
+            if (candleRef && preco > 0) {
+                const c = candleRef;
                 const corpo = c.atualClose - c.atualOpen;
                 const range = Math.max(1e-9, c.atualHigh - c.atualLow);
                 const pavioSup = Math.max(0, c.atualHigh - Math.max(c.atualOpen, c.atualClose));
@@ -2447,6 +2530,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 
                 const supEst = Number.isFinite(c.recentLow) ? c.recentLow : c.atualLow;
                 const resEst = Number.isFinite(c.recentHigh) ? c.recentHigh : c.atualHigh;
+                const tfTag = isSwing ? '4H' : '1H';
 
                 if (corpo > 0 && razaoCorpo >= 0.45) {
                     const conv = Math.max(0.50, Math.min(0.92, 0.58 + razaoCorpo * 0.25 + (engolfo ? 0.08 : 0) - (pavioSup > Math.abs(corpo) ? 0.07 : 0)));
@@ -2454,7 +2538,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                         valid: true,
                         dir: 1,
                         conv: conv,
-                        resumo: `Candle 1H comprador (corpo ${(razaoCorpo * 100).toFixed(0)}% do range${engolfo ? ', engolfo de alta' : ''}; faixa ${fmtP(supEst)}–${fmtP(resEst)}).`
+                        resumo: `Candle ${tfTag} comprador (corpo ${(razaoCorpo * 100).toFixed(0)}% do range${engolfo ? ', engolfo de alta' : ''}; faixa ${fmtP(supEst)}–${fmtP(resEst)}).`
                     };
                 } else if (corpo < 0 && razaoCorpo >= 0.45) {
                     const conv = Math.max(0.50, Math.min(0.92, 0.58 + razaoCorpo * 0.25 + (engolfo ? 0.08 : 0) - (pavioInf > Math.abs(corpo) ? 0.07 : 0)));
@@ -2462,7 +2546,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                         valid: true,
                         dir: -1,
                         conv: conv,
-                        resumo: `Candle 1H vendedor (corpo ${(razaoCorpo * 100).toFixed(0)}% do range${engolfo ? ', engolfo de baixa' : ''}; faixa ${fmtP(supEst)}–${fmtP(resEst)}).`
+                        resumo: `Candle ${tfTag} vendedor (corpo ${(razaoCorpo * 100).toFixed(0)}% do range${engolfo ? ', engolfo de baixa' : ''}; faixa ${fmtP(supEst)}–${fmtP(resEst)}).`
                     };
                 } else {
                     const wickDir = pavioInf > pavioSup * 1.35 ? 1 : (pavioSup > pavioInf * 1.35 ? -1 : 0);
@@ -2470,7 +2554,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                         valid: true,
                         dir: wickDir,
                         conv: wickDir !== 0 ? 0.52 : 0.45,
-                        resumo: `Candle 1H de corpo estreito (${(razaoCorpo * 100).toFixed(0)}% do range) com ${wickDir > 0 ? 'rejeição inferior' : (wickDir < 0 ? 'rejeição superior' : 'indefinição')} entre ${fmtP(supEst)} e ${fmtP(resEst)}.`
+                        resumo: `Candle ${tfTag} de corpo estreito (${(razaoCorpo * 100).toFixed(0)}% do range) com ${wickDir > 0 ? 'rejeição inferior' : (wickDir < 0 ? 'rejeição superior' : 'indefinição')} entre ${fmtP(supEst)} e ${fmtP(resEst)}.`
                     };
                 }
             }
@@ -2488,9 +2572,9 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 
                 if (hasCvd && Math.abs(d.cvd) > 0) {
                     dir3 = d.cvd > 0 ? 1 : -1;
-                    conv3 = 0.62;
+                    conv3 = isSwing ? 0.56 : 0.62;
                     if (imb !== null && ((dir3 > 0 && imb > 0.05) || (dir3 < 0 && imb < -0.05))) {
-                        conv3 = Math.min(0.92, conv3 + Math.min(0.22, Math.abs(imb) * 0.5));
+                        conv3 = Math.min(0.92, conv3 + Math.min(0.22, Math.abs(imb) * (isSwing ? 0.35 : 0.5)));
                     } else if (imb !== null && ((dir3 > 0 && imb < -0.15) || (dir3 < 0 && imb > 0.15))) {
                         conv3 = Math.max(0.42, conv3 - 0.12);
                     }
@@ -2517,9 +2601,9 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             // [Ag4 - 🤖 Momentum/RSI] (Exclusivo RSI multitimeframe e impulso)
             // -----------------------------------------------------------------
             let ag4 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (RSI multitimeframe ausente).' };
-            const rsiVals = [tf15m.rsi, tf1h.rsi, tf4h.rsi, tf1d.rsi].filter(v => typeof v === 'number' && Number.isFinite(v));
-            if (hasRsi1h || rsiVals.length > 0) {
-                const refRsi = hasRsi1h ? rsi1h : rsiVals[0];
+            const rsiVals = [execTf.rsi, baseTf.rsi, macroTf.rsi, tf1d.rsi].filter(v => typeof v === 'number' && Number.isFinite(v));
+            if (hasRsiBase || rsiVals.length > 0) {
+                const refRsi = hasRsiBase ? rsiBase : rsiVals[0];
                 let dir4 = 0;
                 let conv4 = 0.45;
 
@@ -2540,10 +2624,10 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     conv4 = 0.45;
                 }
 
-                if (hasRsi1d && dir4 !== 0) {
-                    if ((dir4 > 0 && rsi1d >= 52) || (dir4 < 0 && rsi1d <= 48)) {
+                if (hasRsiMacro && dir4 !== 0) {
+                    if ((dir4 > 0 && rsiMacro >= 52) || (dir4 < 0 && rsiMacro <= 48)) {
                         conv4 = Math.min(0.90, conv4 + 0.06);
-                    } else if ((dir4 > 0 && rsi1d < 45) || (dir4 < 0 && rsi1d > 55)) {
+                    } else if ((dir4 > 0 && rsiMacro < 45) || (dir4 < 0 && rsiMacro > 55)) {
                         conv4 = Math.max(0.42, conv4 - 0.08);
                     }
                 }
@@ -2552,7 +2636,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     valid: true,
                     dir: dir4,
                     conv: conv4,
-                    resumo: `RSI(1h/4h/1d) em ${hasRsi1h ? rsi1h.toFixed(1) : 'N/A'}/${hasRsi4h ? rsi4h.toFixed(1) : 'N/A'}/${hasRsi1d ? rsi1d.toFixed(1) : 'N/A'} indica ${dir4 > 0 ? 'impulso/recuperação de momentum' : (dir4 < 0 ? 'pressão vendedora/exaustão de momentum' : 'impulso neutro em faixa intermediária')}.`
+                    resumo: `RSI(${isSwing ? '4h/1d' : '1h/4h'}) em ${hasRsiBase ? rsiBase.toFixed(1) : 'N/A'}/${hasRsiMacro ? rsiMacro.toFixed(1) : 'N/A'} indica ${dir4 > 0 ? 'impulso/recuperação de momentum' : (dir4 < 0 ? 'pressão vendedora/exaustão de momentum' : 'impulso neutro em faixa intermediária')}.`
                 };
             }
 
@@ -2567,7 +2651,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 const ls = hasLs ? d.lsRatio : null;
                 const fdsLabel = d.isWeekend ? 'fim de semana (liquidez reduzida)' : 'dia útil';
                 let dir5 = 0;
-                let conv5 = d.isWeekend ? 0.52 : 0.46;
+                let conv5 = d.isWeekend ? (isSwing ? 0.46 : 0.52) : 0.46;
 
                 if (ls !== null) {
                     if (ls >= 2.2 && d.cvd !== null && d.cvd < 0) {
@@ -2586,7 +2670,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                         conv5 = 0.66;
                     } else {
                         dir5 = 0;
-                        conv5 = d.isWeekend ? 0.52 : 0.48;
+                        conv5 = d.isWeekend ? (isSwing ? 0.46 : 0.52) : 0.48;
                     }
                 }
 
@@ -2647,8 +2731,8 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 
             const dirsAtivas = validos.filter(a => a.dir !== 0).map(a => a.dir);
             const haOposicao = dirsAtivas.some(x => x > 0) && dirsAtivas.some(x => x < 0);
-            const rsiDivergePreco = (hasRsi1h && preco > 0 && ema21 && ((preco > ema21 && rsi1h < 45) || (preco < ema21 && rsi1h > 55)));
-            const divSimples = haOposicao || rsiDivergePreco || (d.isWeekend && absIfc >= 0.40);
+            const rsiDivergePreco = (hasRsiBase && preco > 0 && ema21 && ((preco > ema21 && rsiBase < 45) || (preco < ema21 && rsiBase > 55)));
+            const divSimples = haOposicao || rsiDivergePreco || (!isSwing && d.isWeekend && absIfc >= 0.40);
             const divFlag = (divCritica || divSimples) ? 'Sim' : 'Não';
 
             let qualificacao = tier;
@@ -2658,27 +2742,27 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             // Probabilidade Macro em [50%, 85%]
             const projecao = ifc >= 0.20 ? 'Alta' : (ifc <= -0.20 ? 'Queda' : 'Consolidação');
             let probBruta = 50 + Math.min(20, absIfc * 25) + Math.max(0, (cmFrac - 0.50) * 20);
-            if (d.isWeekend) probBruta -= 5;
+            if (d.isWeekend) probBruta -= (isSwing ? 2 : 5);
             if (divSimples) probBruta -= 5;
             if (conflitoCritico) probBruta -= 10;
             if (veto) probBruta -= 10;
             const probabilidade = Math.min(85, Math.max(50, Math.round(probBruta)));
 
             // Níveis Técnicos e Setups
-            const atrVal = atrBase || (preco * 0.015);
-            const s1 = Math.max(0, preco - atrVal * 1.0);
-            const s2 = Math.max(0, preco - atrVal * 2.2);
-            const r1 = preco + atrVal * 1.0;
-            const r2 = preco + atrVal * 2.2;
+            const atrVal = atrBase || (preco * (isSwing ? 0.025 : 0.015));
+            const s1 = Math.max(0, preco - atrVal * (isSwing ? 1.2 : 1.0));
+            const s2 = Math.max(0, preco - atrVal * (isSwing ? 2.6 : 2.2));
+            const r1 = preco + atrVal * (isSwing ? 1.2 : 1.0);
+            const r2 = preco + atrVal * (isSwing ? 2.6 : 2.2);
 
             // Spot DCA: 3 compras em ordem decrescente de preço (soma 100%) + 3 saídas em ordem crescente (soma 100%)
-            const b1 = preco > 0 ? Math.max(0, preco - atrVal * 0.5) : 0;
+            const b1 = preco > 0 ? Math.max(0, preco - atrVal * (isSwing ? 0.6 : 0.5)) : 0;
             const b2 = preco > 0 ? Math.max(0, s1) : 0;
             const b3 = preco > 0 ? Math.max(0, s2) : 0;
 
-            const t1 = preco > 0 ? (preco + atrVal * 1.0) : 0;
-            const t2 = preco > 0 ? (preco + atrVal * 2.0) : 0;
-            const t3 = preco > 0 ? (preco + atrVal * 3.2) : 0;
+            const t1 = preco > 0 ? (preco + atrVal * (isSwing ? 1.2 : 1.0)) : 0;
+            const t2 = preco > 0 ? (preco + atrVal * (isSwing ? 2.4 : 2.0)) : 0;
+            const t3 = preco > 0 ? (preco + atrVal * (isSwing ? 4.0 : 3.2)) : 0;
 
             // Derivativos / Alavancagem
             const isNeutroDerivativos = neutroObrigatorioPorAgentes || veto || conflitoCritico || (absIfc < 0.40);
@@ -2689,12 +2773,15 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             let gatilhoDeriv = '';
             let fundDeriv = '';
 
+            const tfGatilho = isSwing ? '4H' : '1H';
+            const levCap = isSwing ? 'Máx 2x, 1% banca; R:R mín 1:2.0' : 'Máx 3x, 1% banca; R:R mín 1:1.5';
+
             if (veto) {
                 posDeriv = 'Neutro';
                 entDeriv = 'N/A — Veto Ativado';
                 slDeriv = 'N/A — Veto Ativado';
                 tpDeriv = 'N/A — Veto Ativado';
-                gatilhoDeriv = `Aguardar neutralização do veto/extremo de L/S (${d.lsRatio !== null ? d.lsRatio.toFixed(2) : 'N/A'}) e confirmação de fluxo; caso rompa ${fmtP(r1)} com volume e CVD alinhados, SL em ${fmtP(s1)}, alvo em ${fmtP(r2)} (R:R >= 1:1.5), invalidado se retornar abaixo de ${fmtP(s1)}.`;
+                gatilhoDeriv = `Aguardar neutralização do veto/extremo de L/S (${d.lsRatio !== null ? d.lsRatio.toFixed(2) : 'N/A'}) e confirmação de fluxo; caso rompa ${fmtP(r1)} com volume e CVD alinhados, SL em ${fmtP(s1)}, alvo em ${fmtP(r2)} (R:R >= ${isSwing ? '1:2.0' : '1:1.5'}), invalidado se retornar abaixo de ${fmtP(s1)}.`;
                 fundDeriv = `Veto do Ag5 ativo bloqueia alavancagem direcional (Score teto 5.0/10, IFC ${(ifc >= 0 ? '+' : '') + ifc.toFixed(2)}).`;
             } else if (isNeutroDerivativos) {
                 posDeriv = 'Neutro';
@@ -2704,27 +2791,27 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 const rompeAlta = ifc >= 0;
                 const gatPreco = rompeAlta ? r1 : s1;
                 const stopPreco = rompeAlta ? s1 : r1;
-                const alvoPreco = rompeAlta ? (preco + atrVal * 2.5) : Math.max(0, preco - atrVal * 2.5);
-                gatilhoDeriv = `Ativação apenas com fechamento 1H ${rompeAlta ? `acima de ${fmtP(gatPreco)}` : `abaixo de ${fmtP(gatPreco)}`} + confirmação de CVD/volume; SL técnico em ${fmtP(stopPreco)} e TP em ${fmtP(alvoPreco)} (R:R >= 1:1.5); invalidação se perder ${rompeAlta ? fmtP(s1) : fmtP(r1)} após gatilho.`;
+                const alvoPreco = rompeAlta ? (preco + atrVal * (isSwing ? 3.0 : 2.5)) : Math.max(0, preco - atrVal * (isSwing ? 3.0 : 2.5));
+                gatilhoDeriv = `Ativação apenas com fechamento ${tfGatilho} ${rompeAlta ? `acima de ${fmtP(gatPreco)}` : `abaixo de ${fmtP(gatPreco)}`} + confirmação de CVD/volume; SL técnico em ${fmtP(stopPreco)} e TP em ${fmtP(alvoPreco)} (R:R >= ${isSwing ? '1:2.0' : '1:1.5'}); invalidação se perder ${rompeAlta ? fmtP(s1) : fmtP(r1)} após gatilho.`;
                 fundDeriv = `Consenso abaixo do limiar operacional (${neutroObrigatorioPorAgentes ? 'N < 3' : (conflitoCritico ? 'Conflito Crítico' : `|IFC| ${absIfc.toFixed(2)} < 0.40`)}); posição neutra preserva capital.`;
             } else {
                 const isLong = ifc >= 0.40;
                 posDeriv = isLong ? 'Long' : 'Short';
                 entDeriv = fmtP(preco);
                 if (isLong) {
-                    const riskDist = Math.max(atrVal * 1.0, preco * 0.005);
+                    const riskDist = Math.max(atrVal * (isSwing ? 1.2 : 1.0), preco * (isSwing ? 0.01 : 0.005));
                     const slNum = Math.max(0, preco - riskDist);
-                    const tpNum = preco + riskDist * 2.0;
+                    const tpNum = preco + riskDist * (isSwing ? 2.5 : 2.0);
                     slDeriv = fmtP(slNum);
                     tpDeriv = fmtP(tpNum);
-                    gatilhoDeriv = `Manutenção/ativação acima de ${fmtP(preco)} com fluxo comprador; SL em ${fmtP(slNum)} e TP em ${fmtP(tpNum)} (R:R 1:2.0); invalidação com fechamento 1H abaixo de ${fmtP(slNum)}.`;
+                    gatilhoDeriv = `Manutenção/ativação acima de ${fmtP(preco)} com fluxo comprador; SL em ${fmtP(slNum)} e TP em ${fmtP(tpNum)} (R:R 1:${isSwing ? '2.5' : '2.0'}); invalidação com fechamento ${tfGatilho} abaixo de ${fmtP(slNum)}.`;
                 } else {
-                    const riskDist = Math.max(atrVal * 1.0, preco * 0.005);
+                    const riskDist = Math.max(atrVal * (isSwing ? 1.2 : 1.0), preco * (isSwing ? 0.01 : 0.005));
                     const slNum = preco + riskDist;
-                    const tpNum = Math.max(0, preco - riskDist * 2.0);
+                    const tpNum = Math.max(0, preco - riskDist * (isSwing ? 2.5 : 2.0));
                     slDeriv = fmtP(slNum);
                     tpDeriv = fmtP(tpNum);
-                    gatilhoDeriv = `Manutenção/ativação abaixo de ${fmtP(preco)} com fluxo vendedor; SL em ${fmtP(slNum)} e TP em ${fmtP(tpNum)} (R:R 1:2.0); invalidação com fechamento 1H acima de ${fmtP(slNum)}.`;
+                    gatilhoDeriv = `Manutenção/ativação abaixo de ${fmtP(preco)} com fluxo vendedor; SL em ${fmtP(slNum)} e TP em ${fmtP(tpNum)} (R:R 1:${isSwing ? '2.5' : '2.0'}); invalidação com fechamento ${tfGatilho} acima de ${fmtP(slNum)}.`;
                 }
                 fundDeriv = `IFC ${(ifc >= 0 ? '+' : '') + ifc.toFixed(2)} em ${tier} sem veto ativo (Convicção Média ${cmPct}%).`;
             }
@@ -2737,9 +2824,9 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             const lsStr = d.lsRatio !== null ? d.lsRatio.toFixed(2) : 'N/A';
             const ifcStr = (ifc >= 0 ? '+' : '') + ifc.toFixed(2);
 
-            return `**[${d.name}] | ${agoraUtc}**
+            return `**[${d.name}] | ${modeLabel} | ${agoraUtc}**
 
-**AUDIT:** Tier: ${tier} | IFC: ${ifcStr} | Convicção Média: ${cmPct}% | Div: ${divFlag} | Conflito Crítico: ${conflitoCritico ? 'Sim' : 'Não'} | Veto: ${veto ? 'Ativado' : 'Desativado'}
+**AUDIT:** Sessão: ${modeLabel} | Tier: ${tier} | IFC: ${ifcStr} | Convicção Média: ${cmPct}% | Div: ${divFlag} | Conflito Crítico: ${conflitoCritico ? 'Sim' : 'Não'} | Veto: ${veto ? 'Ativado' : 'Desativado'}
 
 **📡 DADOS:** Preço: ${fmtP(preco)} | RSI(1h/1d): ${hasRsi1h ? rsi1h.toFixed(1) : 'N/A'}/${hasRsi1d ? rsi1d.toFixed(1) : 'N/A'} | Vol 24h (CEX/DEX): ${volCexStr}/${volDexStr} | OI: ${oiStr} | CVD: ${cvdStr} | L/S: ${lsStr}
 
@@ -2756,32 +2843,35 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 
 | Nível Técnico | Preço ($) | Justificativa Estrutural |
 | :--- | :--- | :--- |
-| Suporte 1 (Imediato) | ${fmtP(s1)} | Defesa imediata (~1.0x ${atrOrigem} abaixo do spot) |
-| Suporte 2 (Estrutural) | ${fmtP(s2)} | Zona profunda de liquidez (~2.2x ${atrOrigem} abaixo do spot) |
-| Resistência 1 (Imediata) | ${fmtP(r1)} | Oferta imediata (~1.0x ${atrOrigem} acima do spot) |
-| Resistência 2 (Macro) | ${fmtP(r2)} | Barreira estendida de referência (~2.2x ${atrOrigem} acima do spot) |
+| Suporte 1 (Imediato) | ${fmtP(s1)} | Defesa imediata (~${isSwing ? '1.2x' : '1.0x'} ${atrOrigem} abaixo do spot) |
+| Suporte 2 (Estrutural) | ${fmtP(s2)} | Zona profunda de liquidez (~${isSwing ? '2.6x' : '2.2x'} ${atrOrigem} abaixo do spot) |
+| Resistência 1 (Imediata) | ${fmtP(r1)} | Oferta imediata (~${isSwing ? '1.2x' : '1.0x'} ${atrOrigem} acima do spot) |
+| Resistência 2 (Macro) | ${fmtP(r2)} | Barreira estendida de referência (~${isSwing ? '2.6x' : '2.2x'} ${atrOrigem} acima do spot) |
 
 **ESTRATEGIA SPOT DCA** (Soma das alocações = 100% | Soma das realizações = 100%)
-- **Compra 1 (Z1):** Preço: ${fmtP(b1)} | Alocação: 30% | Liquidez: Recuo curto (~0.5x ${atrOrigem})
-- **Compra 2 (Z2):** Preço: ${fmtP(b2)} | Alocação: 35% | Liquidez: Suporte imediato S1 (~1.0x ${atrOrigem})
-- **Compra 3 (Z3):** Preço: ${fmtP(b3)} | Alocação: 35% | Liquidez: Suporte estrutural S2 (~2.2x ${atrOrigem})
-- **Saída/Alvo 1 (Z1):** Preço: ${fmtP(t1)} | Realização: 35% | Liquidez: Resistência imediata R1 (~1.0x ${atrOrigem})
-- **Saída/Alvo 2 (Z2):** Preço: ${fmtP(t2)} | Realização: 35% | Liquidez: Extensão intermediária (~2.0x ${atrOrigem})
-- **Saída/Alvo 3 (Z3):** Preço: ${fmtP(t3)} | Realização: 30% | Liquidez: Resistência estendida (~3.2x ${atrOrigem})
+- **Compra 1 (Z1):** Preço: ${fmtP(b1)} | Alocação: 30% | Liquidez: Recuo curto (~${isSwing ? '0.6x' : '0.5x'} ${atrOrigem})
+- **Compra 2 (Z2):** Preço: ${fmtP(b2)} | Alocação: 35% | Liquidez: Suporte imediato S1 (~${isSwing ? '1.2x' : '1.0x'} ${atrOrigem})
+- **Compra 3 (Z3):** Preço: ${fmtP(b3)} | Alocação: 35% | Liquidez: Suporte estrutural S2 (~${isSwing ? '2.6x' : '2.2x'} ${atrOrigem})
+- **Saída/Alvo 1 (Z1):** Preço: ${fmtP(t1)} | Realização: 35% | Liquidez: Resistência imediata R1 (~${isSwing ? '1.2x' : '1.0x'} ${atrOrigem})
+- **Saída/Alvo 2 (Z2):** Preço: ${fmtP(t2)} | Realização: 35% | Liquidez: Extensão intermediária (~${isSwing ? '2.4x' : '2.0x'} ${atrOrigem})
+- **Saída/Alvo 3 (Z3):** Preço: ${fmtP(t3)} | Realização: 30% | Liquidez: Resistência estendida (~${isSwing ? '4.0x' : '3.2x'} ${atrOrigem})
 
 **DERIVATIVOS / ALAVANCAGEM**
-- Posição: ${posDeriv} | Entrada: ${entDeriv} | SL: ${slDeriv} | TP: ${tpDeriv} | Risco/Alavancagem: Máx 3x, 1% banca; R:R mín 1:1.5 | Gatilho/Invalidação: ${gatilhoDeriv} | Fundamentação: ${fundDeriv}
+- Posição: ${posDeriv} | Entrada: ${entDeriv} | SL: ${slDeriv} | TP: ${tpDeriv} | Risco/Alavancagem: ${levCap} | Gatilho/Invalidação: ${gatilhoDeriv} | Fundamentação: ${fundDeriv}
 
 AVISO: Análise educacional baseada em modelagem matemática e probabilística. Criptoativos envolvem risco elevado.`;
         }
         
-        async function runAnalysis() {
+        async function runAnalysis(mode = 'intraday') {
             if (currentCrypto.symbol === 'BNSOLUSDT' || currentCrypto.symbol === 'WBETHUSDT') {
                 aiToast('❌ Análise desativada para BNSOL e WBETH.');
                 return;
             }
             if (globalCooldown > 0) { aiToast('⏳ Aguarde o tempo de recarga!'); return; }
             if (aiState.runningAnalysis) return;
+
+            const normalizedMode = mode === 'swing' ? 'swing' : 'intraday';
+            setSessionModeUI(normalizedMode);
             startGlobalCooldown();
 
             aiToast('📡 Coletando dados...');
@@ -2793,36 +2883,38 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
             }
 
             aiState.runningAnalysis = true;
-            document.getElementById('cardAnalise').classList.add('loading');
-            setStatus('loading', 'Processando regras dos agentes...');
+            const activeCard = document.getElementById(normalizedMode === 'swing' ? 'cardAnaliseSwing' : 'cardAnaliseIntraday');
+            if (activeCard) activeCard.classList.add('loading');
+            setStatus('loading', `Processando regras dos agentes (${normalizedMode === 'swing' ? 'Swing 4H/1D' : 'Intraday 15m/1H'})...`);
             const panel = document.getElementById('resultPanel');
             const body = document.getElementById('resultBody');
             panel.classList.add('visible');
             body.textContent = '⚙️ Executando motor multiagente determinístico...';
 
             try {
-                const res = gerarRelatorioDeterministico(aiState.structuredData);
+                const res = gerarRelatorioDeterministico(aiState.structuredData, normalizedMode);
                 body.textContent = res;
                 setStatus('connected', 'Motor Local');
-                aiToast('✅ Relatório gerado via código!');
+                aiToast(`✅ Relatório ${normalizedMode === 'swing' ? 'Swing (4H/1D)' : 'Intraday (15m/1H)'} gerado via código!`);
                 
                 const agora = new Date();
                 const dataHoraStr = agora.toLocaleString('pt-BR');
-                const headerData = `===========================================\n🕒 ANÁLISE GERADA EM: ${dataHoraStr}\n🌐 CAMPO: CRIPTOMOEDAS\n===========================================\n\n`;
+                const headerData = `===========================================\n🕒 ANÁLISE GERADA EM: ${dataHoraStr}\n🧭 SESSÃO: ${normalizedMode === 'swing' ? 'SWING / POSIÇÃO (4H/1D)' : 'INTRADAY (15m/1H)'}\n🌐 CAMPO: CRIPTOMOEDAS\n===========================================\n\n`;
                 const relatorioFinal = headerData + res;
                 localStorage.setItem('cryptoUltimaAnaliseIA', relatorioFinal);
+                localStorage.setItem(`cryptoUltimaAnaliseIA_${normalizedMode}`, relatorioFinal);
             } catch(e) {
                 body.textContent = `Erro: ${e.message}`;
                 setStatus('error', 'Erro');
                 aiToast('❌ Erro ao gerar relatório.');
             }
             
-            document.getElementById('cardAnalise').classList.remove('loading');
+            if (activeCard) activeCard.classList.remove('loading');
             aiState.runningAnalysis = false;
         }
 
         function copyRaw() { navigator.clipboard.writeText(aiState.rawDataText).then(() => aiToast('📋 Dados brutos copiados!')); }
-        function downloadRaw() { const n = `${currentCrypto.symbol}_dados_brutos.txt`; const b = new Blob([aiState.rawDataText], {type:'text/plain;charset=utf-8'}); const l = document.createElement('a'); l.href=URL.createObjectURL(b); l.download=n; l.click(); URL.revokeObjectURL(l.href); }
+        function downloadRaw() { const n = `${currentCrypto.symbol}_${aiState.reportMode}_dados_brutos.txt`; const b = new Blob([aiState.rawDataText], {type:'text/plain;charset=utf-8'}); const l = document.createElement('a'); l.href=URL.createObjectURL(b); l.download=n; l.click(); URL.revokeObjectURL(l.href); }
         function copyResult() { navigator.clipboard.writeText(document.getElementById('resultBody').textContent).then(() => aiToast('📋 Relatório copiado!')); }
 
         // =========================================================================
