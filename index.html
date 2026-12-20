@@ -151,7 +151,7 @@
         .tabs {
             display: flex; gap: 8px; margin-bottom: 20px;
             flex-wrap: nowrap; overflow-x: auto; padding-bottom: 5px;
-            -webkit-overflow-scrolling: touch;
+            -webkit-overflow-scrolling: touch; align-items: center;
         }
         .tabs::-webkit-scrollbar { height: 3px; }
         .tabs::-webkit-scrollbar-thumb { background: var(--cy-border2); border-radius: 3px; }
@@ -546,59 +546,59 @@
             <div class="logo-hexagon">👁️</div>
             <div class="header-title">
                 <h1>Crypto Ultravision</h1>
-                <p><span class="status-dot"></span>Diário de Trade</p>
+                <p id="headerSubtitle"><span class="status-dot"></span>Diário de Trade</p>
             </div>
         </div>
         <div class="global-actions">
-            <button class="btn-yellow" onclick="abrirPlanilhaFullscreen()">📥 Nova Operação</button>
+            <button class="btn-yellow" id="btnNovaOperacao" onclick="abrirPlanilhaFullscreen()">📥 Nova Operação</button>
             <button class="btn-yellow" id="btnRegistroTrades" onclick="exportarRelatorioTXT()">📝 Relatório de Trades</button>
-            <button class="btn-yellow" onclick="limparTodosDados()">🗑️ Excluir Dados</button>
+            <button class="btn-yellow" id="btnExcluirDados" onclick="limparTodosDados()">🗑️ Excluir Dados</button>
         </div>
     </header>
 
     <div class="tabs" id="mainTabs">
-        <button class="btn-yellow" onclick="abrirSobreModal()">ℹ️ Sobre o app / Doe</button>
+        <button class="btn-yellow" id="btnSobreApp" onclick="abrirSobreModal()">ℹ️ Sobre o app / Doe</button>
     </div>
 
     <main id="dashboard" class="tab-content active">
         <div class="panel">
-            <div class="panel-header">Métricas de Performance</div>
+            <div class="panel-header" id="panelHeaderPerf">Métricas de Performance</div>
             <div class="metrics-grid">
                 <div class="metric-card">
-                    <div class="metric-title">Taxa de Acerto</div>
+                    <div class="metric-title" id="lblWinrate">Taxa de Acerto</div>
                     <div class="metric-value" id="dash-winrate">0.00%</div>
                 </div>
                 <div class="metric-card">
-                    <div class="metric-title">Profit Factor</div>
+                    <div class="metric-title" id="lblProfitFactor">Profit Factor</div>
                     <div class="metric-value" id="dash-profitfactor">0.00</div>
                 </div>
                 <div class="metric-card">
-                    <div class="metric-title">Total de Trades Fechados</div>
+                    <div class="metric-title" id="lblTotalTrades">Total de Trades Fechados</div>
                     <div class="metric-value" id="dash-totaltrades">0</div>
                 </div>
                 <div class="metric-card">
-                    <div class="metric-title">Retorno Líquido</div>
+                    <div class="metric-title" id="lblReturn">Retorno Líquido</div>
                     <div class="metric-value" id="dash-return">$0.00</div>
                 </div>
                 <div class="metric-card">
-                    <div class="metric-title">Média Ganho/Perda</div>
+                    <div class="metric-title" id="lblAvg">Média Ganho/Perda</div>
                     <div class="metric-value" id="dash-avg" style="font-size: 16px;">+$0.00 / -$0.00</div>
                 </div>
                 <div class="metric-card">
-                    <div class="metric-title">Expectativa</div>
+                    <div class="metric-title" id="lblExpectancy">Expectativa</div>
                     <div class="metric-value" id="dash-expectancy">$0.00</div>
                 </div>
                 <div class="metric-card">
-                    <div class="metric-title">Maior Drawdown</div>
+                    <div class="metric-title" id="lblDrawdown">Maior Drawdown</div>
                     <div class="metric-value text-red" id="dash-drawdown">-$0.00</div>
                 </div>
                 <div class="metric-card" id="cardRegistroLogs" onclick="abrirGraficosModal()" style="cursor: pointer; border: 1px solid var(--cy-border); background: var(--cy-surface); display: flex; flex-direction: column; justify-content: center; align-items: center; transition: all 0.2s;">
                     <div class="metric-card" style="color: var(--cy-text); font-weight: 500; border: none; background: transparent; padding: 0; margin-bottom: 5px;">📊</div>
-                    <div class="metric-value" style="font-size: 13px; color: var(--cy-muted); white-space: normal;">Ver Gráficos</div>
+                    <div class="metric-value" id="lblVerGraficos" style="font-size: 13px; color: var(--cy-muted); white-space: normal;">Ver Gráficos</div>
                 </div>
             </div>
 
-            <div class="texto-adicional">Selecione a criptomoeda que deseja analisar: </div>
+            <div class="texto-adicional" id="lblSelectCrypto">Selecione a criptomoeda que deseja analisar: </div>
 
             <div class="buttons-wrapper" style="flex-direction: column; gap: 15px;">
                 <div style="display: flex; gap: 10px; align-items: center; width: 100%; flex-wrap: wrap;">
@@ -631,7 +631,7 @@
                         <option value="ARB">🟦 ARB</option>
                         <option value="RENDER">🔴 RENDER</option>
                         <option value="TAO">⚪ TAO</option>
-                        <option value="STAKING_CALC">💰 SIMULAR STAKING</option>
+                        <option value="STAKING_CALC" id="optSimularStaking">💰 SIMULAR STAKING</option>
                     </select>
                     <button class="btn-yellow" id="btnAbrirAgenteSelector" onclick="acessarCriptoSelecionada()" style="padding: 12px 20px; font-size: 14px; min-width: 140px;">🔍 Acessar</button>
                 </div>
@@ -645,7 +645,7 @@
                         
                         <header class="ai-header">
                             <div style="display: flex; align-items: center; gap: 15px;">
-                                <button class="btn-back" onclick="fecharAgente()" style="margin-right: 10px;">⬅ Voltar</button>
+                                <button class="btn-back" id="btnVoltarAgente" onclick="fecharAgente()" style="margin-right: 10px;">⬅ Voltar</button>
                                 <div class="ai-logo-block">
                                     <div class="ai-hex" id="ai-icon">🅱</div>
                                     <div class="ai-logo-text">
@@ -663,15 +663,15 @@
 
                         <div class="config-panel">
                             <h2>🧮</h2>
-                            <p style="font-size: 12px; color: var(--ai-muted); margin-bottom: 14px;">Relatório educacional baseado em modelagem matemática e probabilística com arquitetura multiagente determinística (Coletor + 5 Especialistas + Sintetizador) — sessões separadas para Intraday (15m/1H) e Swing/Posição (4H/1D).</p>
+                            <p id="agentDescText" style="font-size: 12px; color: var(--ai-muted); margin-bottom: 14px;">Relatório educacional baseado em modelagem matemática e probabilística com arquitetura multiagente determinística (Coletor + 5 Especialistas + Sintetizador) — sessões separadas para Intraday (15m/1H) e Swing/Posição (4H/1D).</p>
                         </div>
 
                         <div class="result-panel" id="resultPanel">
                             <div class="result-panel-header">
                                 <h3 id="resultPanelTitle">📑 Relatório</h3>
                                 <div style="display:flex;gap:8px;">
-                                    <button class="copy-btn" onclick="copyResult()">Copiar</button>
-                                    <button class="copy-btn" onclick="document.getElementById('resultPanel').classList.remove('visible')">Fechar</button>
+                                    <button class="copy-btn" id="btnCopyResult" onclick="copyResult()">Copiar</button>
+                                    <button class="copy-btn" id="btnCloseResult" onclick="document.getElementById('resultPanel').classList.remove('visible')">Fechar</button>
                                 </div>
                             </div>
                             <div class="result-panel-body" id="resultBody">Aguardando análise...</div>
@@ -685,12 +685,12 @@
                                 <div class="action-card active-mode" id="cardAnaliseIntraday" onclick="runAnalysis('intraday')">
                                     <div class="action-icon">⚡</div>
                                     <div class="action-label" id="labelAnaliseIntraday">Sessão Intraday</div>
-                                    <div class="action-sub">15m / 1H · Cálculo Matemático</div>
+                                    <div class="action-sub" id="subAnaliseIntraday">15m / 1H · Cálculo Matemático</div>
                                 </div>
                                 <div class="action-card" id="cardAnaliseSwing" onclick="runAnalysis('swing')">
                                     <div class="action-icon">🧭</div>
                                     <div class="action-label" id="labelAnaliseSwing">Sessão Swing / Posição</div>
-                                    <div class="action-sub">4H / 1D · Cálculo Matemático</div>
+                                    <div class="action-sub" id="subAnaliseSwing">4H / 1D · Cálculo Matemático</div>
                                 </div>
                             </div>
                         </div>
@@ -699,27 +699,27 @@
                             <div class="section-title" id="onchainSectionTitle">📊 Dados On-Chain — BITCOIN</div>
                             <div class="data-grid">
                                 <div class="data-card">
-                                    <div class="dc-label">Volume 24h (CEX)</div>
+                                    <div class="dc-label" id="dcLblVol24h">Volume 24h (CEX)</div>
                                     <div class="dc-value" id="dex24h">—</div>
                                     <div class="dc-sub" id="dex24hSub">Binance</div>
                                 </div>
                                 <div class="data-card">
-                                    <div class="dc-label">TVL DeFi</div>
+                                    <div class="dc-label" id="dcLblTvl">TVL DeFi</div>
                                     <div class="dc-value theme" id="tvl">—</div>
-                                    <div class="dc-sub">Total Value Locked</div>
+                                    <div class="dc-sub" id="dcSubTvl">Total Value Locked</div>
                                 </div>
                                 <div class="data-card">
-                                    <div class="dc-label">Stablecoins</div>
+                                    <div class="dc-label" id="dcLblStables">Stablecoins</div>
                                     <div class="dc-value" id="stablecoins">—</div>
                                     <div class="dc-sub" id="stablecoinFlow">—</div>
                                 </div>
                                 <div class="data-card">
-                                    <div class="dc-label">Fees de Rede 24h</div>
+                                    <div class="dc-label" id="dcLblFees">Fees de Rede 24h</div>
                                     <div class="dc-value" id="fees">—</div>
                                     <div class="dc-sub" id="feesStatus">—</div>
                                 </div>
                                 <div class="data-card" id="stakingYieldCard" style="display:none;">
-                                    <div class="dc-label">Rendimento (APR)</div>
+                                    <div class="dc-label" id="dcLblApr">Rendimento (APR)</div>
                                     <div class="dc-value theme" id="stakingYield">—</div>
                                     <div class="dc-sub">Staking</div>
                                 </div>
@@ -727,25 +727,25 @@
                         </div>
 
                         <div class="data-section" id="marketSection" style="display:none;">
-                            <div class="section-title">📈 Mercado — Binance Futures</div>
+                            <div class="section-title" id="marketSectionTitle">📈 Mercado — Binance Futures</div>
                             <div class="data-grid" style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));">
                                 <div class="data-card">
-                                    <div class="dc-label">Open Interest</div>
+                                    <div class="dc-label" id="dcLblOi">Open Interest</div>
                                     <div class="dc-value" id="oi">—</div>
                                     <div class="dc-sub" id="oiSub">Perp</div>
                                 </div>
                                 <div class="data-card">
-                                    <div class="dc-label">CVD (Fluxo/Vol)</div>
+                                    <div class="dc-label" id="dcLblCvd">CVD (Fluxo/Vol)</div>
                                     <div class="dc-value" id="cvd">—</div>
                                     <div class="dc-sub" id="cvdSub">Buy − Sell Vol</div>
                                 </div>
                                 <div class="data-card">
-                                    <div class="dc-label">L/S Top Traders</div>
+                                    <div class="dc-label" id="dcLblLs">L/S Top Traders</div>
                                     <div class="dc-value" id="lsRatio">—</div>
                                     <div class="dc-sub" id="lsSplit">—</div>
                                 </div>
                                 <div class="data-card">
-                                    <div class="dc-label">Book Topo</div>
+                                    <div class="dc-label" id="dcLblBook">Book Topo</div>
                                     <div class="dc-value" id="bookBid" style="font-size:14px;">—</div>
                                     <div class="dc-sub" id="bookAsk">—</div>
                                 </div>
@@ -753,17 +753,17 @@
                         </div>
 
                         <div class="data-section" id="tfSection" style="display:none;">
-                            <div class="section-title">🌐 Análise Técnica Multitimeframe</div>
+                            <div class="section-title" id="tfSectionTitle">🌐 Análise Técnica Multitimeframe</div>
                             <div style="overflow-x:auto;">
                                 <table class="tf-table">
                                     <thead>
                                         <tr>
-                                            <th>TF</th>
-                                            <th>Preço</th>
+                                            <th id="thTf">TF</th>
+                                            <th id="thPrice">Preço</th>
                                             <th>RSI(14)</th>
-                                            <th>BB Baixo</th>
-                                            <th>BB Meio</th>
-                                            <th>BB Alto</th>
+                                            <th id="thBbLow">BB Baixo</th>
+                                            <th id="thBbMid">BB Meio</th>
+                                            <th id="thBbHigh">BB Alto</th>
                                             <th>EMA9</th>
                                             <th>EMA21</th>
                                             <th>EMA50</th>
@@ -779,9 +779,9 @@
 
                         <div class="raw-panel" id="rawPanel" style="display:none;">
                             <div class="raw-panel-header">
-                                <span>📄 Dados Brutos Coletados</span>
+                                <span id="rawPanelTitle">📄 Dados Brutos Coletados</span>
                                 <div style="display:flex;gap:8px;">
-                                    <button class="copy-btn" onclick="copyRaw()">Copiar</button>
+                                    <button class="copy-btn" id="btnCopyRaw" onclick="copyRaw()">Copiar</button>
                                     <button class="copy-btn" onclick="downloadRaw()">↓ TXT</button>
                                 </div>
                             </div>
@@ -798,7 +798,7 @@
     <div id="graficosModal" class="modal-overlay" onclick="if(event.target === this) fecharGraficosModal()">
         <div class="modal-content" style="max-width: 750px;">
             <div class="modal-header">
-                <div class="modal-title">📊 Gráficos de Performance</div>
+                <div class="modal-title" id="modalGraficosTitle">📊 Gráficos de Performance</div>
                 <button class="modal-close" onclick="fecharGraficosModal()">&times;</button>
             </div>
             <div style="display: flex; flex-direction: column; gap: 20px;">
@@ -809,12 +809,12 @@
                     <canvas id="chartWinRate"></canvas>
                 </div>
                 <div id="tradesTextRecords" style="background: var(--cy-surface2); border: 1px solid var(--cy-border); border-radius: 8px; padding: 15px;">
-                    <h4 style="color: var(--cy-text); margin-bottom: 10px; font-family: var(--font-display); font-size: 14px; text-transform: uppercase;">📝 Registros e Anotações (Journal)</h4>
+                    <h4 id="journalRecordsTitle" style="color: var(--cy-text); margin-bottom: 10px; font-family: var(--font-display); font-size: 14px; text-transform: uppercase;">📝 Registros e Anotações (Journal)</h4>
                     <textarea id="tradesTextContainer" readonly style="width: 100%; height: 300px; background: #ffffff; border: 1px solid var(--cy-border2); color: #000000; font-family: var(--font-mono); font-size: 13px; padding: 14px; resize: vertical; line-height: 1.6;"></textarea>
                 </div>
             </div>
             <div class="modal-actions" style="margin-top: 20px;">
-                <button class="btn-cancel" onclick="fecharGraficosModal()">Fechar</button>
+                <button class="btn-cancel" id="btnCloseGraficos" onclick="fecharGraficosModal()">Fechar</button>
             </div>
         </div>
     </div>
@@ -822,12 +822,12 @@
     <main id="registro" class="tab-content" style="display: none;">
         <div class="panel">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; flex-wrap: wrap; gap: 15px;">
-                <button class="btn-back" onclick="voltarAoDashboard()">⬅ Voltar</button>
+                <button class="btn-back" id="btnVoltarPlanilha" onclick="voltarAoDashboard()">⬅ Voltar</button>
                 <div class="panel-header" id="tituloPlanilha" style="margin: 0;">Planilha de Operações</div>
                 
                 <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end;">
                     <button class="btn-action" id="btnExportarBackup" onclick="exportarBackup(); abrirDoacaoModal();">📤 BACKUP</button>
-                    <button class="btn-action" onclick="document.getElementById('importBackupFile').click(); abrirDoacaoModal();">📥 Importar</button>
+                    <button class="btn-action" id="btnImportarBackup" onclick="document.getElementById('importBackupFile').click(); abrirDoacaoModal();">📥 Importar</button>
                     <input type="file" id="importBackupFile" style="display:none" accept=".json" onchange="processarImportacao(event)">
                     
                     <button class="btn-action" id="btnEditarRegistros" style="display: none;" onclick="habilitarEdicao()">✏️ Editar</button>
@@ -838,52 +838,52 @@
 
             <div id="relatorioContainer" style="display: none; margin-bottom: 20px; border: 1px solid var(--cy-border); border-radius: 8px; background: var(--cy-surface2); padding: 18px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <span style="color: var(--cy-text); font-weight: 600; font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.5px;">📄 Relatório Gerado</span>
+                    <span id="relatorioGeradoTitle" style="color: var(--cy-text); font-weight: 600; font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.5px;">📄 Relatório Gerado</span>
                     <button class="btn-action" onclick="baixarRelatorioTXT()" style="padding: 6px 12px; font-size: 16px;" title="Baixar TXT">🖨️</button>
                 </div>
                 <textarea id="relatorioTXTBox" readonly style="width: 100%; height: 300px; background: var(--cy-bg); border: 1px solid var(--cy-border2); color: var(--cy-text); font-family: var(--font-mono); font-size: 13px; padding: 14px; resize: vertical; line-height: 1.6;"></textarea>
             </div>
 
             <div id="searchContainer" class="search-container">
-                <div style="color: var(--cy-text); font-weight: 500; margin-right: 5px; font-size: 13px;">🔍 Filtro:</div>
+                <div id="lblFiltro" style="color: var(--cy-text); font-weight: 500; margin-right: 5px; font-size: 13px;">🔍 Filtro:</div>
                 <input type="date" id="inputPesquisaDataPicker" oninput="pesquisarTrade()" title="Selecione uma Data Específica" style="cursor: pointer; flex: 1; min-width: 130px;">
                 <input type="text" id="inputPesquisaTexto" placeholder="00-00-00; 00:00 H" oninput="pesquisarTrade()" style="flex: 2; min-width: 150px;">
-                <button class="btn-cancel" onclick="limparPesquisa()" style="width: auto; padding: 10px 18px;">Limpar</button>
+                <button class="btn-cancel" id="btnLimparFiltro" onclick="limparPesquisa()" style="width: auto; padding: 10px 18px;">Limpar</button>
             </div>
             
             <div class="table-container">
                 <table id="tradeTable">
                     <thead>
                         <tr class="group-header">
-                            <th colspan="2">Tempo</th>
-                            <th colspan="3">Ativo & Estrutura</th>
-                            <th colspan="5">Preços & Quantidades</th>
-                            <th colspan="5">Resultados (USD)</th>
-                            <th colspan="2">Gestão de Risco</th>
-                            <th colspan="2">Análise & Journal (Clique p/ texto)</th>
+                            <th colspan="2" id="grpTempo">Tempo</th>
+                            <th colspan="3" id="grpAtivo">Ativo & Estrutura</th>
+                            <th colspan="5" id="grpPrecos">Preços & Quantidades</th>
+                            <th colspan="5" id="grpResultados">Resultados (USD)</th>
+                            <th colspan="2" id="grpRisco">Gestão de Risco</th>
+                            <th colspan="2" id="grpAnalise">Análise & Journal (Clique p/ texto)</th>
                             <th class="col-delete">🗑️</th>
                         </tr>
                         <tr>
-                            <th>Data/Hora Entrada</th>
-                            <th>Data/Hora Saída</th>
-                            <th>Par</th>
-                            <th>Direção</th>
-                            <th>Tipo</th>
-                            <th>Preço Entrada</th>
-                            <th>Preço Saída</th>
-                            <th>Qtd (Moedas)</th>
-                            <th>Total Entrada</th>
-                            <th>Total Saída</th>
-                            <th>Taxas (USD)</th>
-                            <th>P&L Bruto</th>
-                            <th>P&L Líquido</th>
-                            <th>P&L %</th>
-                            <th>Lucro / Perda</th>
+                            <th id="thDtEnt">Data/Hora Entrada</th>
+                            <th id="thDtSai">Data/Hora Saída</th>
+                            <th id="thPar">Par</th>
+                            <th id="thDir">Direção</th>
+                            <th id="thTipo">Tipo</th>
+                            <th id="thPEnt">Preço Entrada</th>
+                            <th id="thPSai">Preço Saída</th>
+                            <th id="thQtd">Qtd (Moedas)</th>
+                            <th id="thTotEnt">Total Entrada</th>
+                            <th id="thTotSai">Total Saída</th>
+                            <th id="thTaxa">Taxas (USD)</th>
+                            <th id="thPnlBruto">P&L Bruto</th>
+                            <th id="thPnlLiq">P&L Líquido</th>
+                            <th id="thPnlPerc">P&L %</th>
+                            <th id="thRes">Lucro / Perda</th>
                             <th>Stop Loss</th>
                             <th>Take Profit</th>
-                            <th>Estratégia</th>
-                            <th>Notas</th>
-                            <th class="col-delete">Excluir</th>
+                            <th id="thEstrategia">Estratégia</th>
+                            <th id="thNotas">Notas</th>
+                            <th class="col-delete" id="thExcluir">Excluir</th>
                         </tr>
                     </thead>
                     <tbody id="tableBody">
@@ -901,7 +901,7 @@
             </div>
             <textarea id="modalTextArea" class="modal-textarea" placeholder="Digite suas anotações longas aqui..."></textarea>
             <div class="modal-actions">
-                <button class="btn-cancel" onclick="fecharModal()">Voltar</button>
+                <button class="btn-cancel" id="btnVoltarModal" onclick="fecharModal()">Voltar</button>
                 <button class="btn-save" id="btnSalvarModal" onclick="salvarModal()">Salvar e Fechar</button>
             </div>
         </div>
@@ -911,7 +911,7 @@
         <div class="modal-content confirm-box" onclick="event.stopPropagation()">
             <div class="modal-title" id="confirmMessage" style="text-align: center; margin-bottom: 25px; text-transform: none; color: var(--cy-text); font-size: 15px; line-height: 1.6; font-weight: 500;">Tem certeza?</div>
             <div class="modal-actions confirm-actions" style="justify-content: center; gap: 15px; flex-direction: row;">
-                <button class="btn-cancel" onclick="fecharConfirmacao()" style="flex: 1;">Não</button>
+                <button class="btn-cancel" id="btnConfirmNao" onclick="fecharConfirmacao()" style="flex: 1;">Não</button>
                 <button class="btn-red" id="btnConfirmarSim" onclick="executarConfirmacao()" style="flex: 1; min-width: auto;">Sim</button>
             </div>
         </div>
@@ -920,15 +920,15 @@
     <div id="warningModal" class="modal-overlay" onclick="fecharWarningClickFora(event)">
         <div class="modal-content info-box" onclick="event.stopPropagation()">
             <div class="modal-header">
-                <div class="modal-title">⚠️ ATENÇÃO ⚠️</div>
+                <div class="modal-title" id="warningModalTitle">⚠️ ATENÇÃO ⚠️</div>
                 <button class="modal-close" onclick="fecharWarning()">&times;</button>
             </div>
-            <div style="color: var(--cy-text); line-height: 1.6; margin-bottom: 20px; max-height: 60vh; overflow-y: auto; padding-right: 10px; white-space: pre-wrap; user-select: text; font-size: 14px;">1- O relatório é gerado localmente por regras matemáticas.
+            <div id="warningModalBody" style="color: var(--cy-text); line-height: 1.6; margin-bottom: 20px; max-height: 60vh; overflow-y: auto; padding-right: 10px; white-space: pre-wrap; user-select: text; font-size: 14px;">1- O relatório é gerado localmente por regras matemáticas.
 2- Se apagar os dados do navegador, apagará todos os dados preenchidos no registro de trades; portanto, faça o backup caso precise apagar.
 3- Análises geradas por regras matemáticas e indicadores são apenas apoio estatístico/técnico e não constituem recomendação de investimento.
 4- Métricas como Drawdown refletem a curva de P&L líquido acumulado dos trades fechados (assumindo cotação linear em USD).</div>
             <div class="modal-actions info-actions">
-                <button class="btn-cancel" onclick="fecharWarning()">Estou Ciente</button>
+                <button class="btn-cancel" id="btnWarningCiente" onclick="fecharWarning()">Estou Ciente</button>
             </div>
         </div>
     </div>
@@ -936,10 +936,10 @@
     <div id="sobreModal" class="modal-overlay" onclick="fecharSobreClickFora(event)">
         <div class="modal-content info-box" onclick="event.stopPropagation()">
             <div class="modal-header">
-                <div class="modal-title">Sobre o app</div>
+                <div class="modal-title" id="sobreModalTitle">Sobre o app</div>
                 <button class="modal-close" onclick="fecharSobre()">&times;</button>
             </div>
-            <div style="color: var(--cy-text); line-height: 1.6; margin-bottom: 20px; max-height: 60vh; overflow-y: auto; padding-right: 10px; white-space: pre-wrap; user-select: text; font-size: 14px;">🥷 Crypto Ultravision é exatamente o que separa um trader profissional de uma "sardinha apostadora". O mercado é um ambiente de incerteza, e a única variável que você tem o poder absoluto de controlar é o seu próprio comportamento. Use o Diário de Trade e exerça controle rigoroso de suas operações.
+            <div id="sobreModalBody" style="color: var(--cy-text); line-height: 1.6; margin-bottom: 20px; max-height: 60vh; overflow-y: auto; padding-right: 10px; white-space: pre-wrap; user-select: text; font-size: 14px;">🥷 Crypto Ultravision é exatamente o que separa um trader profissional de uma "sardinha apostadora". O mercado é um ambiente de incerteza, e a única variável que você tem o poder absoluto de controlar é o seu próprio comportamento. Use o Diário de Trade e exerça controle rigoroso de suas operações.
 
 🥷 Gere relatórios calculados por programação determinística, cruzando EMAs, Price Action, Volume/CVD/Book, RSI e regras de Teoria dos Jogos/Veto, transformando o caos do mercado em precisão com a fusão de Estatística, Teoria dos Jogos e Dados Forenses.
 
@@ -974,7 +974,7 @@ bc1q290hcsayv7nx5evrfl6f95hrxegzkwhclu0dg3
 🛑 TRX: 
 TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             <div class="modal-actions info-actions">
-                <button class="btn-cancel" onclick="fecharSobre()">Fechar</button>
+                <button class="btn-cancel" id="btnCloseSobre" onclick="fecharSobre()">Fechar</button>
             </div>
         </div>
     </div>
@@ -982,10 +982,10 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
     <div id="doacaoModal" class="modal-overlay" onclick="fecharDoacaoClickFora(event)">
         <div class="modal-content info-box" onclick="event.stopPropagation()">
             <div class="modal-header">
-                <div class="modal-title">Apoie o Projeto</div>
+                <div class="modal-title" id="doacaoModalTitle">Apoie o Projeto</div>
                 <button class="modal-close" onclick="fecharDoacao()">&times;</button>
             </div>
-            <div style="color: var(--cy-text); line-height: 1.6; margin-bottom: 20px; max-height: 60vh; overflow-y: auto; padding-right: 10px; white-space: pre-wrap; user-select: text; font-size: 14px;">🥷✌️ Gosta do app? Você pode me fazer doações através dos endereços:
+            <div id="doacaoModalBody" style="color: var(--cy-text); line-height: 1.6; margin-bottom: 20px; max-height: 60vh; overflow-y: auto; padding-right: 10px; white-space: pre-wrap; user-select: text; font-size: 14px;">🥷✌️ Gosta do app? Você pode me fazer doações através dos endereços:
 
 🅱️ Bitcoin : bc1q290hcsayv7nx5evrfl6f95hrxegzkwhclu0dg3
 
@@ -998,7 +998,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 🛑 TRX: 
 TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             <div class="modal-actions info-actions">
-                <button class="btn-cancel" onclick="fecharDoacao()">Fechar</button>
+                <button class="btn-cancel" id="btnCloseDoacao" onclick="fecharDoacao()">Fechar</button>
             </div>
         </div>
     </div>
@@ -1006,7 +1006,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
     <div id="stakingModal" class="modal-overlay" onclick="if(event.target === this) fecharCalculadoraStaking()">
         <div class="modal-content" style="max-width: 500px;">
             <div class="modal-header">
-                <div class="modal-title">🧮 Calculadora de Staking</div>
+                <div class="modal-title" id="stakingModalTitle">🧮 Calculadora de Staking</div>
                 <div style="display: flex; gap: 10px;">
                     <button id="btnAtualizarAPY" class="btn-action" onclick="atualizarDadosStaking()" style="padding: 4px 10px; font-size: 12px; background: rgba(16, 185, 129, 0.05); color: var(--cy-green); border-color: var(--cy-green); min-width: 125px;">🔄 Atualizar APY</button>
                     <button class="modal-close" onclick="fecharCalculadoraStaking()">&times;</button>
@@ -1029,12 +1029,12 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 
                 <div style="display: flex; justify-content: space-between; text-align: center; margin-top: 10px; margin-bottom: 10px;">
                     <div style="flex: 1;">
-                        <div style="color: var(--cy-muted); font-size: 11px; text-transform: uppercase; font-weight: 500;">Saldo Final</div>
+                        <div id="stakingLblFinal" style="color: var(--cy-muted); font-size: 11px; text-transform: uppercase; font-weight: 500;">Saldo Final</div>
                         <div id="stakingSaldoFinal" style="color: var(--cy-text); font-size: 18px; font-weight: 600; font-family: var(--font-mono);">US$ 0.00</div>
                         <div id="stakingSaldoFinalCrypto" style="color: var(--cy-neon); font-size: 12px; font-family: var(--font-mono); margin-top: 4px;">≈ 0.0000</div>
                     </div>
                     <div style="flex: 1;">
-                        <div style="color: var(--cy-muted); font-size: 11px; text-transform: uppercase; font-weight: 500;">Lucro Total</div>
+                        <div id="stakingLblProfit" style="color: var(--cy-muted); font-size: 11px; text-transform: uppercase; font-weight: 500;">Lucro Total</div>
                         <div id="stakingLucroTotal" style="color: var(--cy-green); font-size: 18px; font-weight: 600; font-family: var(--font-mono);">US$ 0.00</div>
                         <div id="stakingLucroTotalCrypto" style="color: var(--cy-green); font-size: 12px; font-family: var(--font-mono); margin-top: 4px; opacity: 0.8;">≈ 0.0000</div>
                     </div>
@@ -1043,7 +1043,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 <div style="display: flex; flex-direction: column; gap: 12px; background: var(--cy-surface2); padding: 15px; border-radius: 8px; border: 1px solid var(--cy-border);">
                     <div style="display: flex; align-items: center; justify-content: space-between;">
                         <div style="display: flex; flex-direction: column;">
-                            <label style="color: var(--cy-text); font-size: 13px; font-weight: 500;">Valor Inicial (US$)</label>
+                            <label id="stakingLblInitial" style="color: var(--cy-text); font-size: 13px; font-weight: 500;">Valor Inicial (US$)</label>
                             <span id="stakingInitialCrypto" style="color: var(--cy-neon); font-size: 11px; font-family: var(--font-mono); margin-top: 4px;">≈ 0.0000</span>
                         </div>
                         <input type="number" id="stakingInitial" placeholder="0.00" oninput="calcularStaking()" style="width: 120px; text-align: right; background: var(--cy-bg); border-color: var(--cy-border2);">
@@ -1055,7 +1055,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                         </div>
                     </div>
                     <div style="display: flex; align-items: center; justify-content: space-between;">
-                        <label style="color: var(--cy-text); font-size: 13px; font-weight: 500;">Período (Anos)</label>
+                        <label id="stakingLblYears" style="color: var(--cy-text); font-size: 13px; font-weight: 500;">Período (Anos)</label>
                         <div style="display: flex; align-items: center; gap: 10px; width: 60%;">
                             <input type="range" id="stakingYearsSlider" min="0.5" max="10" step="0.5" oninput="document.getElementById('stakingYears').value = this.value; calcularStaking()" style="flex: 1;">
                             <input type="number" id="stakingYears" placeholder="0.0" step="0.5" oninput="document.getElementById('stakingYearsSlider').value = this.value; calcularStaking()" style="width: 70px; text-align: right; background: var(--cy-bg); border-color: var(--cy-border2);">
@@ -1269,7 +1269,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 } catch(e) {}
             }
 
-            if (!temRegistros) { aiToast("Sem registros."); return; }
+            if (!temRegistros) { aiToast('Sem registros.'); return; }
             modoApenasLeitura = true;
             configurarModoJanela('Histórico de Registros', false);
         }
@@ -1455,7 +1455,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             }
         }
 
-        function removerLinha(btn) { mostrarConfirmacao("Deseja excluir esta operação?", () => { btn.closest('tr').remove(); processarAlteracao(null, true); }); }
+        function removerLinha(btn) { mostrarConfirmacao('Deseja excluir esta operação?', () => { btn.closest('tr').remove(); processarAlteracao(null, true); }); }
 
         let campoEditando = null;
         function abrirEditorModal(elemento, titulo) {
@@ -1485,24 +1485,24 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             
             const dados = localStorage.getItem('cryptoTradesData'); let trades = [];
             try { trades = dados ? JSON.parse(dados) : []; if (!Array.isArray(trades)) trades = []; } catch(e) {}
-            if (!trades.some(t => t && typeof t.par === 'string' && t.par.trim() !== '')) { aiToast("Sem registros."); return; }
+            if (!trades.some(t => t && typeof t.par === 'string' && t.par.trim() !== '')) { aiToast('Sem registros.'); return; }
 
             const alertasTemporais = trades.filter(t => t && typeof t.par === 'string' && t.par.trim() !== '' && verificarInconsistenciaDatas(t)).length;
 
-            let t = "=================================================\n          RELATÓRIO DE TRADING (CRYPTO)          \n=================================================\n\n";
-            t += `[ RESUMO DE PERFORMANCE ]\n- Win Rate: ${document.getElementById('dash-winrate').innerText}\n- Profit Factor: ${document.getElementById('dash-profitfactor').innerText}\n- Trades Fechadas: ${document.getElementById('dash-totaltrades').innerText}\n- Retorno Total: ${document.getElementById('dash-return').innerText}\n- Média Ganho/Perda: ${document.getElementById('dash-avg').innerText}\n- Expectancy: ${document.getElementById('dash-expectancy').innerText}\n- Drawdown: ${document.getElementById('dash-drawdown').innerText}\n`;
+            let txt = "=================================================\n          RELATÓRIO DE TRADING (CRYPTO)          \n=================================================\n\n";
+            txt += `[ RESUMO DE PERFORMANCE ]\n- Win Rate: ${document.getElementById('dash-winrate').innerText}\n- Profit Factor: ${document.getElementById('dash-profitfactor').innerText}\n- Trades Fechadas: ${document.getElementById('dash-totaltrades').innerText}\n- Retorno Total: ${document.getElementById('dash-return').innerText}\n- Média Ganho/Perda: ${document.getElementById('dash-avg').innerText}\n- Expectancy: ${document.getElementById('dash-expectancy').innerText}\n- Drawdown: ${document.getElementById('dash-drawdown').innerText}\n`;
             if (alertasTemporais > 0) {
-                t += `- Aviso Cronológico: ${alertasTemporais} trade(s) com inconsistência de datas (pode afetar ordem/drawdown)\n`;
+                txt += `- Aviso Cronológico: ${alertasTemporais} trade(s) com inconsistência de datas (pode afetar ordem/drawdown)\n`;
             }
-            t += `\n-------------------------------------------------\n\n`;
+            txt += `\n-------------------------------------------------\n\n`;
             
             trades.forEach((trade, idx) => {
                 if (!trade || typeof trade.par !== 'string' || trade.par.trim() === '') return;
-                t += formatarTradeTexto(trade, idx + 1);
+                txt += formatarTradeTexto(trade, idx + 1);
             });
             
-            localStorage.setItem('cryptoRelatorioTXT', t);
-            document.getElementById('relatorioTXTBox').value = t;
+            localStorage.setItem('cryptoRelatorioTXT', txt);
+            document.getElementById('relatorioTXTBox').value = txt;
             document.getElementById('relatorioContainer').style.display = 'block';
             
             abrirRegistrosFullscreen();
@@ -1511,7 +1511,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
         function baixarRelatorioTXT() {
             const texto = document.getElementById('relatorioTXTBox').value;
             if (!texto || texto.trim() === '') {
-                aiToast("Não há relatório gerado para baixar.");
+                aiToast('Sem registros.');
                 return;
             }
             const dataStr = new Date().toISOString().slice(0, 10);
@@ -1553,7 +1553,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             let ganhos = 0;
             let perdas = 0;
             let empates = 0;
-            let labelsPnl = ['Início'];
+            let labelsPnl = ['0'];
             let dataPnl = [0];
             let pnlAcumulado = 0;
 
@@ -1628,12 +1628,12 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             tradesTextContainer.value = '';
             if (trades.length > 0) {
                 let journalText = '';
-                trades.forEach((t, idx) => {
-                    journalText += formatarTradeTexto(t, trades.length - idx);
+                trades.forEach((trd, idx) => {
+                    journalText += formatarTradeTexto(trd, trades.length - idx);
                 });
-                tradesTextContainer.value = journalText.trim() !== '' ? journalText.trim() : 'Nenhuma anotação encontrada nos registros.';
+                tradesTextContainer.value = journalText.trim() !== '' ? journalText.trim() : 'Sem registros.';
             } else {
-                tradesTextContainer.value = 'Sem registros para exibir.';
+                tradesTextContainer.value = 'Sem registros.';
             }
         }
 
@@ -1738,11 +1738,11 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 
         function carregarDados() {
             const dadosSalvos = localStorage.getItem('cryptoTradesData'); document.getElementById('tableBody').innerHTML = ''; 
-            if (dadosSalvos) { try { let trades = JSON.parse(dadosSalvos); if (!Array.isArray(trades)) trades = []; trades.forEach(t => adicionarLinha(t, true)); } catch(e) {} }
+            if (dadosSalvos) { try { let trades = JSON.parse(dadosSalvos); if (!Array.isArray(trades)) trades = []; trades.forEach(trd => adicionarLinha(trd, true)); } catch(e) {} }
         }
 
         function limparTodosDados() {
-            mostrarConfirmacao("ATENÇÃO: Vai apagar todas as trades do seu dispositivo. Continuar?", () => {
+            mostrarConfirmacao('ATENÇÃO: Vai apagar todas as trades do seu dispositivo. Continuar?', () => {
                 localStorage.removeItem('cryptoTradesData'); 
                 localStorage.removeItem('cryptoRelatorioTXT');
                 document.getElementById('relatorioTXTBox').value = '';
@@ -1931,7 +1931,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 document.getElementById(id).innerHTML = '—';
             });
             document.getElementById('stakingYieldCard').style.display = 'none';
-            document.getElementById('tfTableBody').innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--ai-muted);padding:20px;">Aguardando geração do relatório...</td></tr>';
+            document.getElementById('tfTableBody').innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--ai-muted);padding:20px;">—</td></tr>';
             document.getElementById('rawPanel').style.display = 'none';
             document.getElementById('resultPanel').classList.remove('visible');
 
@@ -1941,7 +1941,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             aiView.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
             setStatus('connected', 'Motor Local Pronto');
-            aiToast(`🔎 Painel aberto para ${currentCrypto.name}`);
+            aiToast(`🔎 ${currentCrypto.name}`);
         }
 
         function fecharAgente() {
@@ -2014,7 +2014,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             }
             return atr;
         }
-        function fmt(n, dec = 2) { return (typeof n !== 'number' || !Number.isFinite(n)) ? '—' : n.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec }); }
+        function fmt(n, dec = 2) { return (typeof n !== 'number' || !Number.isFinite(n)) ? '—' : n.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }); }
         function fmtUsdDot(n, forceDec = null) {
             if (typeof n !== 'number' || !Number.isFinite(n)) return 'N/D';
             const dec = forceDec !== null ? forceDec : (Math.abs(n) < 1.0 ? 4 : 2);
@@ -2027,7 +2027,6 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             if (n >= 1e3) return `$${(n / 1e3).toFixed(2)}K`;
             return `$${n.toFixed(2)}`;
         }
-        function fmtB(n) { return `$${(n/1e9).toFixed(2)}B`; } function fmtM(n) { return `$${(n/1e6).toFixed(1)}M`; }
 
         async function safeFetchJson(url, timeoutMs = 8000) {
             const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -2074,8 +2073,12 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             
             if (!isInternal) startGlobalCooldown();
 
-            setStatus('loading',`Coletando dados do ${currentCrypto.name}...`);
+            setStatus('loading', `📡 Coletando dados ${currentCrypto.name}`);
             const report = []; const ts = () => new Date().toLocaleTimeString('pt-BR');
+
+            const nowDate = new Date();
+            const utcDay = nowDate.getUTCDay();
+            const isWeekendUtc = (utcDay === 0 || utcDay === 6);
 
             const structured = {
                 symbol: currentCrypto.symbol,
@@ -2089,7 +2092,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 oi: null,
                 cvd: null,
                 cvdUsd: null,
-                cvdSource: 'Indisponível',
+                cvdSource: 'N/D',
                 lsRatio: null,
                 longPct: null,
                 shortPct: null,
@@ -2108,12 +2111,12 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 candle1h: null,
                 candle4h: null,
                 candle1d: null,
-                isWeekend: [0, 6].includes(new Date().getDay()),
+                isWeekend: isWeekendUtc,
                 missingData: []
             };
 
             report.push(`📊 --- DADOS ON-CHAIN (${currentCrypto.name}) ---`);
-            let stableFlowStatus = 'Dados Insuficientes.';
+            let stableFlowStatus = 'N/D';
 
             try {
                 const dCex = await safeFetchJson(`https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=${currentCrypto.symbol}`);
@@ -2131,9 +2134,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 }
             } catch(e) {}
 
-            let cexStr = structured.cexVol > 0 ? fmtCompactUsd(structured.cexVol) : "Dados Insuficientes.";
-            let dexStr = structured.dexVol > 0 ? fmtCompactUsd(structured.dexVol) : "Dados Insuficientes.";
-            report.push(`Volume 24h     : CEX: ${cexStr} | DEX: ${dexStr}`);
+            report.push(`Volume 24h     : CEX: ${structured.cexVol > 0 ? fmtCompactUsd(structured.cexVol) : 'N/D'} | DEX: ${structured.dexVol > 0 ? fmtCompactUsd(structured.dexVol) : 'N/D'}`);
 
             try {
                 const dChain = await safeFetchJson('https://api.llama.fi/v2/chains');
@@ -2142,8 +2143,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     if (ch && Number.isFinite(ch.tvl)) structured.tvl = ch.tvl;
                 }
             } catch(e) {}
-            let tvlStr = structured.tvl > 0 ? fmtCompactUsd(structured.tvl) : "Dados Insuficientes.";
-            report.push(`TVL DeFi       : ${tvlStr}`);
+            report.push(`TVL DeFi       : ${structured.tvl > 0 ? fmtCompactUsd(structured.tvl) : 'N/D'}`);
 
             try {
                 const dLlama = await safeFetchJson('https://stablecoins.llama.fi/stablecoinchains');
@@ -2163,8 +2163,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     stableFlowStatus = `${structured.stableChange>=0?'Inflow':'Outflow'} (${structured.stableChange>=0?'+':''}${fmtCompactUsd(Math.abs(structured.stableChange))})`;
                 }
             } catch (e) {}
-            let stableMcapStr = structured.stableMcap > 0 ? fmtCompactUsd(structured.stableMcap) : "Dados Insuficientes.";
-            report.push(`Stablecoins    : ${stableMcapStr} | ${stableFlowStatus}`);
+            report.push(`Stablecoins    : ${structured.stableMcap > 0 ? fmtCompactUsd(structured.stableMcap) : 'N/D'} | ${stableFlowStatus}`);
 
             try {
                 const slug = encodeURIComponent(currentCrypto.llama.toLowerCase().replace(/\s+/g, '-'));
@@ -2173,20 +2172,19 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     structured.fees = dFees.total24h;
                 }
             } catch (e) {}
-            let feesStr = structured.fees > 0 ? fmtCompactUsd(structured.fees) : "Dados Insuficientes.";
-            report.push(`Fees de Rede   : ${feesStr}`);
+            report.push(`Fees de Rede   : ${structured.fees > 0 ? fmtCompactUsd(structured.fees) : 'N/D'}`);
 
             document.getElementById('dex24h').textContent = structured.cexVol > 0 ? fmtCompactUsd(structured.cexVol) : '—'; 
             document.getElementById('dex24hSub').textContent = `DEX: ${structured.dexVol > 0 ? fmtCompactUsd(structured.dexVol) : '—'}`;
             document.getElementById('tvl').textContent = structured.tvl > 0 ? fmtCompactUsd(structured.tvl) : '—';
             document.getElementById('stablecoins').textContent = structured.stableMcap > 0 ? fmtCompactUsd(structured.stableMcap) : '—';
-            if(stableFlowStatus === 'Dados Insuficientes.') {
+            if(stableFlowStatus === 'N/D') {
                 document.getElementById('stablecoinFlow').textContent = '—';
             } else {
                 document.getElementById('stablecoinFlow').innerHTML = structured.stableChange >= 0 ? `<span style="color:var(--ai-green)">✅ Inflow +${fmtCompactUsd(Math.abs(structured.stableChange))}</span>` : `<span style="color:var(--ai-red)">⚠️ Outflow -${fmtCompactUsd(Math.abs(structured.stableChange))}</span>`;
             }
             document.getElementById('fees').textContent = structured.fees > 0 ? fmtCompactUsd(structured.fees) : '—'; 
-            document.getElementById('feesStatus').textContent = structured.fees > 1500000 ? '🔥 Alta' : (structured.fees > 0 ? 'Média/Baixa' : '—');
+            document.getElementById('feesStatus').textContent = structured.fees > 1500000 ? '🔥' : (structured.fees > 0 ? '—' : '—');
             document.getElementById('onchainSection').style.display = '';
 
             report.push(`\n📈 --- DADOS DE MERCADO (Binance ${currentCrypto.symbol} Futures) ---`);
@@ -2204,7 +2202,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     const parsedOi = parseFloat(rOI.openInterest);
                     if (Number.isFinite(parsedOi)) structured.oi = parsedOi;
                 }
-                if (structured.oi === null) structured.missingData.push('Open Interest');
+                if (structured.oi === null) structured.missingData.push('OI');
 
                 if (Array.isArray(rAggTrades) && rAggTrades.length > 0) {
                     let netQty = 0;
@@ -2221,9 +2219,9 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     }
                     structured.cvd = netQty;
                     structured.cvdUsd = netUsd;
-                    structured.cvdSource = `aggTrades (${rAggTrades.length} trades)`;
+                    structured.cvdSource = `aggTrades (${rAggTrades.length})`;
                 } else {
-                    structured.missingData.push('CVD (aggTrades)');
+                    structured.missingData.push('CVD');
                 }
 
                 if (Array.isArray(rTop) && rTop.length > 0) {
@@ -2235,7 +2233,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     if (Number.isFinite(lAcc)) structured.longPct = parseFloat((lAcc * 100).toFixed(1));
                     if (Number.isFinite(sAcc)) structured.shortPct = parseFloat((sAcc * 100).toFixed(1));
                 }
-                if (structured.lsRatio === null) structured.missingData.push('Top L/S Ratio');
+                if (structured.lsRatio === null) structured.missingData.push('L/S');
 
                 if (rDepth && Array.isArray(rDepth.bids) && rDepth.bids.length > 0 && Array.isArray(rDepth.asks) && rDepth.asks.length > 0) {
                     const b0 = parseFloat(rDepth.bids[0][0]);
@@ -2244,9 +2242,6 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                         structured.topBid = b0;
                         structured.topAsk = a0;
                     }
-                }
-                if (structured.topBid === null || structured.topAsk === null) {
-                    structured.missingData.push('Book Topo');
                 }
 
                 const calcVol = (arr) => Array.isArray(arr) ? arr.reduce((sum, item) => sum + ((parseFloat(item[0]) || 0) * (parseFloat(item[1]) || 0)), 0) : 0;
@@ -2265,8 +2260,8 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 const nearTotal = nearBids.vol + nearAsks.vol;
                 structured.nearFutImb = nearTotal > 0 ? (nearBids.vol - nearAsks.vol) / nearTotal : null;
 
-                report.push(`Open Interest: ${structured.oi !== null ? fmt(structured.oi, 2) : 'Indisponível'} | CVD (${structured.cvdSource}): ${structured.cvd !== null ? ((structured.cvd >= 0 ? '+' : '') + fmt(structured.cvd, 2) + ' | ≈$' + fmt(structured.cvdUsd, 0)) : 'Indisponível'}\nTop Traders L/S Ratio: ${structured.lsRatio !== null ? structured.lsRatio.toFixed(2) : 'Indisponível'} (${structured.longPct !== null ? `Longs: ${structured.longPct}% | Shorts: ${structured.shortPct}%` : 'Split indisponível'})\nBook Topo: Bids ${structured.topBid !== null ? structured.topBid : 'N/D'} | Asks ${structured.topAsk !== null ? structured.topAsk : 'N/D'}`);
-                report.push(`Order Book Profile (50 níveis):\n- Spot: Bids Vol $${fmt(structured.spotBidsVol,2)} | Asks Vol $${fmt(structured.spotAsksVol,2)}\n- Futuros: Bids Vol $${fmt(structured.futBidsVol,2)} | Asks Vol $${fmt(structured.futAsksVol,2)}\n- Futuros Próximos (±1%): Bids $${fmt(structured.nearFutBidsVol,0)} (${nearBids.count} níveis) | Asks $${fmt(structured.nearFutAsksVol,0)} (${nearAsks.count} níveis) | Imbalance: ${structured.nearFutImb !== null ? ((structured.nearFutImb >= 0 ? '+' : '') + (structured.nearFutImb * 100).toFixed(1) + '%') : 'N/D'}`);
+                report.push(`Open Interest: ${structured.oi !== null ? fmt(structured.oi, 2) : 'N/D'} | CVD (${structured.cvdSource}): ${structured.cvd !== null ? ((structured.cvd >= 0 ? '+' : '') + fmt(structured.cvd, 2) + ' | ≈$' + fmt(structured.cvdUsd, 0)) : 'N/D'}\nTop Traders L/S Ratio: ${structured.lsRatio !== null ? structured.lsRatio.toFixed(2) : 'N/D'}\nBook Topo: Bids ${structured.topBid !== null ? structured.topBid : 'N/D'} | Asks ${structured.topAsk !== null ? structured.topAsk : 'N/D'}`);
+                report.push(`Order Book ±1%: Imbalance: ${structured.nearFutImb !== null ? ((structured.nearFutImb >= 0 ? '+' : '') + (structured.nearFutImb * 100).toFixed(1) + '%') : 'N/D'}`);
                 
                 document.getElementById('oi').textContent = structured.oi !== null ? fmt(structured.oi,0) : '—';
                 const cvdEl = document.getElementById('cvd');
@@ -2278,7 +2273,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 } else {
                     cvdEl.textContent = '—';
                     cvdEl.className = 'dc-value';
-                    if (cvdSubEl) cvdSubEl.textContent = 'Indisponível';
+                    if (cvdSubEl) cvdSubEl.textContent = 'N/D';
                 }
                 document.getElementById('lsRatio').textContent = structured.lsRatio !== null ? structured.lsRatio.toFixed(2) : '—';
                 document.getElementById('lsSplit').textContent = structured.longPct !== null ? `L: ${structured.longPct}% | S: ${structured.shortPct}%` : '—';
@@ -2286,24 +2281,18 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 document.getElementById('bookAsk').textContent = structured.topAsk !== null ? `A: $${structured.topAsk}` : '—';
                 document.getElementById('marketSection').style.display = '';
 
-                report.push('\n🌐 Análise Técnica Multitimeframe (janela até 500 candles):');
+                report.push('\n🌐 Análise Técnica Multitimeframe:');
                 const tbody = document.getElementById('tfTableBody'); tbody.innerHTML = '';
-                
-                let candleAnatomy = ['\n🕯️ --- ANATOMIA DOS CANDLES (PRICE ACTION) ---'];
 
-                for (const [l, tf] of [['15 MIN','15m'],['1 HORA','1h'],['4 HORAS','4h'],['1 DIA','1d'],['1 SEMANA','1w']]) {
+                for (const [l, tf] of [['15m','15m'],['1h','1h'],['4h','4h'],['1d','1d'],['1w','1w']]) {
                     const k = await safeFetchJson(`https://fapi.binance.com/fapi/v1/klines?symbol=${currentCrypto.symbol}&interval=${tf}&limit=500`);
                     if (!Array.isArray(k) || k.length < 2) {
                         structured.missingData.push(`Klines ${l}`);
-                        report.push(`Erro no TF ${l}: dados indisponíveis`);
                         continue;
                     }
                     const p = k.map(c => parseFloat(c[4])).filter(v => Number.isFinite(v));
-                    if (p.length === 0) {
-                        structured.missingData.push(`Preços ${l}`);
-                        report.push(`Erro no TF ${l}: preços inválidos`);
-                        continue;
-                    }
+                    if (p.length === 0) continue;
+
                     const rsi = calcRSI(p, 14);
                     const bb = calcBollinger(p, 20);
                     const pr = p[p.length-1];
@@ -2319,95 +2308,46 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     const recentHigh = highs.length > 1 ? Math.max(...highs.slice(-20, -1)) : (highs[0] || pr);
 
                     structured.timeframes[tf] = {
-                        price: pr,
-                        rsi: rsi,
-                        bbLow: bb[0],
-                        bbMid: bb[1],
-                        bbHigh: bb[2],
-                        ema9: ema9,
-                        ema21: ema21,
-                        ema50: ema50,
-                        ema200: ema200,
-                        atr: atr,
-                        recentLow: recentLow,
-                        recentHigh: recentHigh,
-                        candlesCount: p.length
+                        price: pr, rsi, bbLow: bb[0], bbMid: bb[1], bbHigh: bb[2],
+                        ema9, ema21, ema50, ema200, atr, recentLow, recentHigh, candlesCount: p.length
                     };
                     if (tf === '1h' && atr !== null) structured.atr1h = atr;
                     if (tf === '4h' && atr !== null) structured.atr4h = atr;
-                    
-                    report.push(`📅 ${l} (n=${p.length}) | 💰 $${fmt(pr,2)} | RSI: ${rsi !== null ? rsi.toFixed(1) : 'N/D'} | ATR(14): ${atr !== null ? '$' + fmt(atr,2) : 'N/D'} | EMA9/21/50/200: ${fmt(ema9,2)} / ${fmt(ema21,2)} / ${fmt(ema50,2)} / ${fmt(ema200,2)}`);
-                    
-                    if (tf === '1h' || tf === '4h' || tf === '1d') {
-                        const atual = k[k.length - 1];
-                        const anterior = k[k.length - 2];
-                        
-                        if (tf === '1h') {
-                            structured.candle1h = {
-                                atualOpen: parseFloat(atual[1]),
-                                atualHigh: parseFloat(atual[2]),
-                                atualLow: parseFloat(atual[3]),
-                                atualClose: parseFloat(atual[4]),
-                                antOpen: parseFloat(anterior[1]),
-                                antHigh: parseFloat(anterior[2]),
-                                antLow: parseFloat(anterior[3]),
-                                antClose: parseFloat(anterior[4]),
-                                recentLow: recentLow,
-                                recentHigh: recentHigh
-                            };
-                            candleAnatomy.push(`- Candle 1 Hora (Atual)    : Abertura: $${fmt(parseFloat(atual[1]),4)} | Máxima: $${fmt(parseFloat(atual[2]),4)} | Mínima: $${fmt(parseFloat(atual[3]),4)} | Último Preço: $${fmt(parseFloat(atual[4]),4)}`);
-                            candleAnatomy.push(`- Candle 1 Hora (Anterior) : Abertura: $${fmt(parseFloat(anterior[1]),4)} | Máxima: $${fmt(parseFloat(anterior[2]),4)} | Mínima: $${fmt(parseFloat(anterior[3]),4)} | Fechamento: $${fmt(parseFloat(anterior[4]),4)}`);
-                        } else if (tf === '4h') {
-                            structured.candle4h = {
-                                atualOpen: parseFloat(atual[1]),
-                                atualHigh: parseFloat(atual[2]),
-                                atualLow: parseFloat(atual[3]),
-                                atualClose: parseFloat(atual[4]),
-                                antOpen: parseFloat(anterior[1]),
-                                antHigh: parseFloat(anterior[2]),
-                                antLow: parseFloat(anterior[3]),
-                                antClose: parseFloat(anterior[4]),
-                                recentLow: recentLow,
-                                recentHigh: recentHigh
-                            };
-                            candleAnatomy.push(`- Candle 4 Horas (Atual)   : Abertura: $${fmt(parseFloat(atual[1]),4)} | Máxima: $${fmt(parseFloat(atual[2]),4)} | Mínima: $${fmt(parseFloat(atual[3]),4)} | Último Preço: $${fmt(parseFloat(atual[4]),4)}`);
-                            candleAnatomy.push(`- Candle 4 Horas (Anterior): Abertura: $${fmt(parseFloat(anterior[1]),4)} | Máxima: $${fmt(parseFloat(anterior[2]),4)} | Mínima: $${fmt(parseFloat(anterior[3]),4)} | Fechamento: $${fmt(parseFloat(anterior[4]),4)}`);
-                        } else if (tf === '1d') {
-                            structured.candle1d = {
-                                antOpen: parseFloat(anterior[1]),
-                                antHigh: parseFloat(anterior[2]),
-                                antLow: parseFloat(anterior[3]),
-                                antClose: parseFloat(anterior[4]),
-                                recentLow: recentLow,
-                                recentHigh: recentHigh
-                            };
-                            candleAnatomy.push(`- Candle 1 Dia (Anterior)  : Abertura: $${fmt(parseFloat(anterior[1]),4)} | Máxima: $${fmt(parseFloat(anterior[2]),4)} | Mínima: $${fmt(parseFloat(anterior[3]),4)} | Fechamento: $${fmt(parseFloat(anterior[4]),4)}`);
-                        }
-                    }
+
+                    const atual = k[k.length - 1];
+                    const anterior = k[k.length - 2];
+                    const cObj = {
+                        atualOpen: parseFloat(atual[1]), atualHigh: parseFloat(atual[2]), atualLow: parseFloat(atual[3]), atualClose: parseFloat(atual[4]),
+                        antOpen: parseFloat(anterior[1]), antHigh: parseFloat(anterior[2]), antLow: parseFloat(anterior[3]), antClose: parseFloat(anterior[4]),
+                        recentLow, recentHigh
+                    };
+                    if (tf === '1h') structured.candle1h = cObj;
+                    if (tf === '4h') structured.candle4h = cObj;
+                    if (tf === '1d') structured.candle1d = cObj;
 
                     const rsiHtml = rsi !== null
                         ? `<span class="rsi-badge ${rsi<30?'oversold':rsi>70?'overbought':'neutral'}">${rsi<30?'🟢':rsi>70?'🔴':'🟡'} ${rsi.toFixed(1)}</span>`
                         : '—';
                     tbody.innerHTML += `<tr><td>${l}</td><td>$${fmt(pr,2)}</td><td>${rsiHtml}</td><td>$${fmt(bb[0],2)}</td><td>$${fmt(bb[1],2)}</td><td>$${fmt(bb[2],2)}</td><td>$${fmt(ema9,2)}</td><td>$${fmt(ema21,2)}</td><td>$${fmt(ema50,2)}</td><td>$${fmt(ema200,2)}</td></tr>`;
                 }
-                
-                report.push(candleAnatomy.join('\n'));
+
                 document.getElementById('tfSection').style.display = '';
-            } catch(e) { report.push(`Erro de mercado: ${e.message}`); }
+            } catch(e) { report.push(`Erro: ${e.message}`); }
 
             aiState.structuredData = structured;
             aiState.rawDataText = report.join('\n');
             document.getElementById('rawBody').textContent = aiState.rawDataText;
             document.getElementById('rawPanel').style.display = '';
-            setStatus('connected', `Dados coletados · ${ts()}`);
+            setStatus('connected', `${ts()}`);
             
             aiState.collectingData = false;
-            aiToast(`✅ Dados de ${currentCrypto.name} coletados!`);
         }
 
+        // =========================================================================
+        // MOTOR DETERMINÍSTICO CONFORME uv2.txt (PRECISÃO INTERNA COMPLETA)
+        // =========================================================================
         function gerarRelatorioDeterministico(d, mode = 'intraday') {
             const isSwing = mode === 'swing';
-            const modeLabel = isSwing ? 'SWING / POSIÇÃO (4H/1D)' : 'INTRADAY (15m/1H)';
 
             const tf15m = d.timeframes['15m'] || {};
             const tf1h = d.timeframes['1h'] || {};
@@ -2428,9 +2368,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             const hasRsiMacro = typeof macroTf.rsi === 'number' && Number.isFinite(macroTf.rsi);
             const rsiMacro = hasRsiMacro ? macroTf.rsi : null;
             const hasRsi1h = typeof tf1h.rsi === 'number' && Number.isFinite(tf1h.rsi);
-            const rsi1h = hasRsi1h ? tf1h.rsi : null;
             const hasRsi1d = typeof tf1d.rsi === 'number' && Number.isFinite(tf1d.rsi);
-            const rsi1d = hasRsi1d ? tf1d.rsi : null;
 
             const ema9 = baseTf.ema9;
             const ema21 = baseTf.ema21;
@@ -2438,35 +2376,19 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             const ema200 = baseTf.ema200;
 
             let atrBase = null;
-            let atrOrigem = 'ausente';
+            let atrOrigem = 'ATR(14)';
             if (isSwing) {
-                if (typeof d.atr4h === 'number' && d.atr4h > 0) {
-                    atrBase = d.atr4h;
-                    atrOrigem = 'ATR(14) 4H';
-                } else if (typeof d.atr1h === 'number' && d.atr1h > 0) {
-                    atrBase = d.atr1h;
-                    atrOrigem = 'ATR(14) 1H';
-                } else if (preco > 0) {
-                    atrBase = preco * 0.025;
-                    atrOrigem = '2,50% do preço';
-                }
+                if (typeof d.atr4h === 'number' && d.atr4h > 0) { atrBase = d.atr4h; atrOrigem = 'ATR(14) 4H'; }
+                else if (typeof d.atr1h === 'number' && d.atr1h > 0) { atrBase = d.atr1h; atrOrigem = 'ATR(14) 1H'; }
+                else if (preco > 0) { atrBase = preco * 0.025; atrOrigem = '2.5% ref'; }
             } else {
-                if (typeof d.atr1h === 'number' && d.atr1h > 0) {
-                    atrBase = d.atr1h;
-                    atrOrigem = 'ATR(14) 1H';
-                } else if (typeof d.atr4h === 'number' && d.atr4h > 0) {
-                    atrBase = d.atr4h;
-                    atrOrigem = 'ATR(14) 4H';
-                } else if (preco > 0) {
-                    atrBase = preco * 0.015;
-                    atrOrigem = '1,50% do preço';
-                }
+                if (typeof d.atr1h === 'number' && d.atr1h > 0) { atrBase = d.atr1h; atrOrigem = 'ATR(14) 1H'; }
+                else if (typeof d.atr4h === 'number' && d.atr4h > 0) { atrBase = d.atr4h; atrOrigem = 'ATR(14) 4H'; }
+                else if (preco > 0) { atrBase = preco * 0.015; atrOrigem = '1.5% ref'; }
             }
 
-            // -----------------------------------------------------------------
-            // [Ag1 - 👽 Técnico EMAs] (Exclusivo EMAs 9/21/50/200 e dinâmicas)
-            // -----------------------------------------------------------------
-            let ag1 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (EMAs indisponíveis).' };
+            // [Ag1 - 👽 Técnico EMAs]
+            let ag1 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (EMAs)' };
             const hasAnyEma = [ema9, ema21, ema50, ema200, macroTf.ema21, macroTf.ema50, macroTf.ema200].some(v => typeof v === 'number' && Number.isFinite(v) && v > 0);
             if (preco > 0 && hasAnyEma) {
                 const stackedBull = (ema9 && ema21 && ema50 && preco > ema9 && ema9 > ema21 && ema21 > ema50);
@@ -2476,46 +2398,19 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 const refWeeklyAbove200 = (isSwing && tf1w.price && tf1w.ema200 && tf1w.ema200 > 0) ? (tf1w.price >= tf1w.ema200 ? 1 : -1) : 0;
 
                 if (stackedBull) {
-                    let c = 0.76;
-                    if (above200 === true) c += 0.08;
-                    else if (above200 === false) c -= 0.08;
-                    if (refMacroAbove200 === 1) c += 0.05;
-                    else if (refMacroAbove200 === -1) c -= 0.08;
-                    if (refWeeklyAbove200 === 1) c += 0.03;
-                    ag1 = {
-                        valid: true,
-                        dir: 1,
-                        conv: Math.max(0.45, Math.min(0.95, c)),
-                        resumo: `Hierarquia altista no ${isSwing ? '4H' : '1H'} (EMA9 > EMA21 > EMA50${above200 === true ? ' acima da EMA200' : (above200 === false ? ' abaixo da EMA200' : '')}; ${isSwing ? '1D' : '4H'} ${refMacroAbove200 >= 0 ? 'acima' : 'abaixo'} da EMA200).`
-                    };
+                    let c = 0.76 + (above200 === true ? 0.08 : (above200 === false ? -0.08 : 0)) + (refMacroAbove200 === 1 ? 0.05 : (refMacroAbove200 === -1 ? -0.08 : 0)) + (refWeeklyAbove200 === 1 ? 0.03 : 0);
+                    ag1 = { valid: true, dir: 1, conv: Math.max(0.45, Math.min(0.95, c)), resumo: `EMA9>21>50 (${isSwing ? '4H' : '1H'}); EMA200 ${above200 === true ? '>=' : '<'} price.` };
                 } else if (stackedBear) {
-                    let c = 0.76;
-                    if (above200 === false) c += 0.08;
-                    else if (above200 === true) c -= 0.08;
-                    if (refMacroAbove200 === -1) c += 0.05;
-                    else if (refMacroAbove200 === 1) c -= 0.08;
-                    if (refWeeklyAbove200 === -1) c += 0.03;
-                    ag1 = {
-                        valid: true,
-                        dir: -1,
-                        conv: Math.max(0.45, Math.min(0.95, c)),
-                        resumo: `Hierarquia baixista no ${isSwing ? '4H' : '1H'} (EMA9 < EMA21 < EMA50${above200 === false ? ' abaixo da EMA200' : (above200 === true ? ' acima da EMA200' : '')}; ${isSwing ? '1D' : '4H'} ${refMacroAbove200 <= 0 ? 'abaixo' : 'acima'} da EMA200).`
-                    };
+                    let c = 0.76 + (above200 === false ? 0.08 : (above200 === true ? -0.08 : 0)) + (refMacroAbove200 === -1 ? 0.05 : (refMacroAbove200 === 1 ? -0.08 : 0)) + (refWeeklyAbove200 === -1 ? 0.03 : 0);
+                    ag1 = { valid: true, dir: -1, conv: Math.max(0.45, Math.min(0.95, c)), resumo: `EMA9<21<50 (${isSwing ? '4H' : '1H'}); EMA200 ${above200 === false ? '<' : '>='} price.` };
                 } else {
                     const spreadDir = (ema9 && ema21) ? (ema9 > ema21 ? 1 : (ema9 < ema21 ? -1 : 0)) : (above200 !== null ? (above200 ? 1 : -1) : 0);
-                    ag1 = {
-                        valid: true,
-                        dir: spreadDir,
-                        conv: 0.48,
-                        resumo: `EMAs 9/21/50/200 entrelaçadas em transição no ${isSwing ? '4H' : '1H'} (EMA9 ${ema9 && ema21 ? (ema9 >= ema21 ? '>=' : '<') + ' EMA21' : 'parcial'}; suporte/resistência dinâmico em ${fmtP(ema21 || ema50 || ema200)}).`
-                    };
+                    ag1 = { valid: true, dir: spreadDir, conv: 0.48, resumo: `EMAs 9/21/50/200 mixed (${isSwing ? '4H' : '1H'}); dyn ref ${fmtP(ema21 || ema50 || ema200)}.` };
                 }
             }
 
-            // -----------------------------------------------------------------
-            // [Ag2 - 🐸 Price Action] (Exclusivo candles, pavios e níveis estáticos)
-            // -----------------------------------------------------------------
-            let ag2 = { valid: false, dir: 0, conv: 0.0, resumo: `Dado indisponível — peso anulado (anatomia de candle ${isSwing ? '4H' : '1H'} ausente).` };
+            // [Ag2 - 🐸 Price Action]
+            let ag2 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (Candle)' };
             const candleRef = isSwing ? d.candle4h : d.candle1h;
             if (candleRef && preco > 0) {
                 const c = candleRef;
@@ -2525,166 +2420,92 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 const pavioInf = Math.max(0, Math.min(c.atualOpen, c.atualClose) - c.atualLow);
                 const razaoCorpo = Math.min(1, Math.abs(corpo) / range);
                 const antDir = c.antClose > c.antOpen ? 1 : (c.antClose < c.antOpen ? -1 : 0);
-                const engolfo = (corpo > 0 && antDir < 0 && c.atualClose >= c.antOpen && c.atualOpen <= c.antClose)
-                    || (corpo < 0 && antDir > 0 && c.atualClose <= c.antOpen && c.atualOpen >= c.antClose);
-
+                const engolfo = (corpo > 0 && antDir < 0 && c.atualClose >= c.antOpen && c.atualOpen <= c.antClose) || (corpo < 0 && antDir > 0 && c.atualClose <= c.antOpen && c.atualOpen >= c.antClose);
                 const supEst = Number.isFinite(c.recentLow) ? c.recentLow : c.atualLow;
                 const resEst = Number.isFinite(c.recentHigh) ? c.recentHigh : c.atualHigh;
                 const tfTag = isSwing ? '4H' : '1H';
 
                 if (corpo > 0 && razaoCorpo >= 0.45) {
                     const conv = Math.max(0.50, Math.min(0.92, 0.58 + razaoCorpo * 0.25 + (engolfo ? 0.08 : 0) - (pavioSup > Math.abs(corpo) ? 0.07 : 0)));
-                    ag2 = {
-                        valid: true,
-                        dir: 1,
-                        conv: conv,
-                        resumo: `Candle ${tfTag} comprador (corpo ${(razaoCorpo * 100).toFixed(0)}% do range${engolfo ? ', engolfo de alta' : ''}; faixa ${fmtP(supEst)}–${fmtP(resEst)}).`
-                    };
+                    ag2 = { valid: true, dir: 1, conv, resumo: `${tfTag} bullish body ${(razaoCorpo*100).toFixed(0)}%${engolfo ? ', engulf' : ''}; range ${fmtP(supEst)}–${fmtP(resEst)}.` };
                 } else if (corpo < 0 && razaoCorpo >= 0.45) {
                     const conv = Math.max(0.50, Math.min(0.92, 0.58 + razaoCorpo * 0.25 + (engolfo ? 0.08 : 0) - (pavioInf > Math.abs(corpo) ? 0.07 : 0)));
-                    ag2 = {
-                        valid: true,
-                        dir: -1,
-                        conv: conv,
-                        resumo: `Candle ${tfTag} vendedor (corpo ${(razaoCorpo * 100).toFixed(0)}% do range${engolfo ? ', engolfo de baixa' : ''}; faixa ${fmtP(supEst)}–${fmtP(resEst)}).`
-                    };
+                    ag2 = { valid: true, dir: -1, conv, resumo: `${tfTag} bearish body ${(razaoCorpo*100).toFixed(0)}%${engolfo ? ', engulf' : ''}; range ${fmtP(supEst)}–${fmtP(resEst)}.` };
                 } else {
                     const wickDir = pavioInf > pavioSup * 1.35 ? 1 : (pavioSup > pavioInf * 1.35 ? -1 : 0);
-                    ag2 = {
-                        valid: true,
-                        dir: wickDir,
-                        conv: wickDir !== 0 ? 0.52 : 0.45,
-                        resumo: `Candle ${tfTag} de corpo estreito (${(razaoCorpo * 100).toFixed(0)}% do range) com ${wickDir > 0 ? 'rejeição inferior' : (wickDir < 0 ? 'rejeição superior' : 'indefinição')} entre ${fmtP(supEst)} e ${fmtP(resEst)}.`
-                    };
+                    ag2 = { valid: true, dir: wickDir, conv: wickDir !== 0 ? 0.52 : 0.45, resumo: `${tfTag} narrow body (${(razaoCorpo*100).toFixed(0)}%); ${fmtP(supEst)}–${fmtP(resEst)}.` };
                 }
             }
 
-            // -----------------------------------------------------------------
-            // [Ag3 - 👾 Volume/VSA] (Exclusivo volume CEX/DEX, stablecoins, CVD, OI e book)
-            // -----------------------------------------------------------------
-            let ag3 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (métricas de fluxo/volume ausentes).' };
+            // [Ag3 - 👾 Volume/VSA]
+            let ag3 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (Vol/OI/CVD)' };
             const hasFlowMetric = (d.cvd !== null) || (d.cexVol > 0) || (d.dexVol > 0) || (d.oi !== null) || (d.nearFutImb !== null);
             if (hasFlowMetric) {
                 const imb = d.nearFutImb;
                 const hasCvd = d.cvd !== null;
                 let dir3 = 0;
                 let conv3 = 0.48;
-
                 if (hasCvd && Math.abs(d.cvd) > 0) {
                     dir3 = d.cvd > 0 ? 1 : -1;
                     conv3 = isSwing ? 0.56 : 0.62;
-                    if (imb !== null && ((dir3 > 0 && imb > 0.05) || (dir3 < 0 && imb < -0.05))) {
-                        conv3 = Math.min(0.92, conv3 + Math.min(0.22, Math.abs(imb) * (isSwing ? 0.35 : 0.5)));
-                    } else if (imb !== null && ((dir3 > 0 && imb < -0.15) || (dir3 < 0 && imb > 0.15))) {
-                        conv3 = Math.max(0.42, conv3 - 0.12);
-                    }
+                    if (imb !== null && ((dir3 > 0 && imb > 0.05) || (dir3 < 0 && imb < -0.05))) conv3 = Math.min(0.92, conv3 + Math.min(0.22, Math.abs(imb) * (isSwing ? 0.35 : 0.5)));
+                    else if (imb !== null && ((dir3 > 0 && imb < -0.15) || (dir3 < 0 && imb > 0.15))) conv3 = Math.max(0.42, conv3 - 0.12);
                 } else if (imb !== null && Math.abs(imb) > 0.08) {
                     dir3 = imb > 0 ? 1 : -1;
                     conv3 = 0.55;
                 }
-
                 const vol24hStr = d.cexVol > 0 ? fmtCompactUsd(d.cexVol) : (d.dexVol > 0 ? fmtCompactUsd(d.dexVol) : 'N/A');
-                const stableStr = d.stableMcap > 0 ? `${fmtCompactUsd(d.stableMcap)} (${d.stableChange >= 0 ? '+' : ''}${fmtCompactUsd(d.stableChange)})` : 'N/A';
                 const cvdStr = hasCvd ? `${d.cvd >= 0 ? '+' : ''}${fmt(d.cvd, 0)}` : 'N/A';
                 const oiStr = d.oi !== null ? fmt(d.oi, 0) : 'N/A';
                 const imbStr = imb !== null ? `${imb >= 0 ? '+' : ''}${(imb * 100).toFixed(1)}%` : 'N/A';
-
-                ag3 = {
-                    valid: true,
-                    dir: dir3,
-                    conv: conv3,
-                    resumo: `CVD ${cvdStr}, OI ${oiStr}, Vol 24h ${vol24hStr}, Book ±1% ${imbStr} e Stablecoins ${stableStr}.`
-                };
+                ag3 = { valid: true, dir: dir3, conv: conv3, resumo: `CVD ${cvdStr}, OI ${oiStr}, Vol ${vol24hStr}, Book ±1% ${imbStr}.` };
             }
 
-            // -----------------------------------------------------------------
-            // [Ag4 - 🤖 Momentum/RSI] (Exclusivo RSI multitimeframe e impulso)
-            // -----------------------------------------------------------------
-            let ag4 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (RSI multitimeframe ausente).' };
+            // [Ag4 - 🤖 Momentum/RSI]
+            let ag4 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (RSI)' };
             const rsiVals = [execTf.rsi, baseTf.rsi, macroTf.rsi, tf1d.rsi].filter(v => typeof v === 'number' && Number.isFinite(v));
             if (hasRsiBase || rsiVals.length > 0) {
                 const refRsi = hasRsiBase ? rsiBase : rsiVals[0];
-                let dir4 = 0;
-                let conv4 = 0.45;
-
-                if (refRsi >= 55 && refRsi <= 70) {
-                    dir4 = 1;
-                    conv4 = 0.72;
-                } else if (refRsi > 70) {
-                    dir4 = -1;
-                    conv4 = 0.68;
-                } else if (refRsi <= 45 && refRsi >= 30) {
-                    dir4 = -1;
-                    conv4 = 0.72;
-                } else if (refRsi < 30) {
-                    dir4 = 1;
-                    conv4 = 0.68;
-                } else {
-                    dir4 = 0;
-                    conv4 = 0.45;
-                }
-
+                let dir4 = 0, conv4 = 0.45;
+                if (refRsi >= 55 && refRsi <= 70) { dir4 = 1; conv4 = 0.72; }
+                else if (refRsi > 70) { dir4 = -1; conv4 = 0.68; }
+                else if (refRsi <= 45 && refRsi >= 30) { dir4 = -1; conv4 = 0.72; }
+                else if (refRsi < 30) { dir4 = 1; conv4 = 0.68; }
                 if (hasRsiMacro && dir4 !== 0) {
-                    if ((dir4 > 0 && rsiMacro >= 52) || (dir4 < 0 && rsiMacro <= 48)) {
-                        conv4 = Math.min(0.90, conv4 + 0.06);
-                    } else if ((dir4 > 0 && rsiMacro < 45) || (dir4 < 0 && rsiMacro > 55)) {
-                        conv4 = Math.max(0.42, conv4 - 0.08);
-                    }
+                    if ((dir4 > 0 && rsiMacro >= 52) || (dir4 < 0 && rsiMacro <= 48)) conv4 = Math.min(0.90, conv4 + 0.06);
+                    else if ((dir4 > 0 && rsiMacro < 45) || (dir4 < 0 && rsiMacro > 55)) conv4 = Math.max(0.42, conv4 - 0.08);
                 }
-
-                ag4 = {
-                    valid: true,
-                    dir: dir4,
-                    conv: conv4,
-                    resumo: `RSI(${isSwing ? '4h/1d' : '1h/4h'}) em ${hasRsiBase ? rsiBase.toFixed(1) : 'N/A'}/${hasRsiMacro ? rsiMacro.toFixed(1) : 'N/A'} indica ${dir4 > 0 ? 'impulso/recuperação de momentum' : (dir4 < 0 ? 'pressão vendedora/exaustão de momentum' : 'impulso neutro em faixa intermediária')}.`
-                };
+                ag4 = { valid: true, dir: dir4, conv: conv4, resumo: `RSI ${hasRsiBase ? rsiBase.toFixed(1) : 'N/A'}/${hasRsiMacro ? rsiMacro.toFixed(1) : 'N/A'}; dir ${dir4 > 0 ? '+1' : (dir4 < 0 ? '-1' : '0')}.` };
             }
 
-            // -----------------------------------------------------------------
-            // [Ag5 - 👹 Teoria dos Jogos/Veto] (L/S Ratio, regime temporal/liquidez e Veto)
-            // -----------------------------------------------------------------
-            let veto = false;
-            let ag5 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (L/S Ratio e regime temporal indisponíveis).' };
-            const hasLs = d.lsRatio !== null && Number.isFinite(d.lsRatio);
+            // Contagem prévia para critério objetivo de Veto do Ag5 (>= 2 de 3 gatilhos)
+            const agentesPre = [ag1, ag2, ag3, ag4];
+            const validosPre = agentesPre.filter(a => a.valid);
+            const ifcPre = validosPre.length > 0 ? (validosPre.reduce((acc, a) => acc + (a.dir * a.conv), 0) / validosPre.length) : 0;
 
-            if (hasLs || typeof d.isWeekend === 'boolean') {
-                const ls = hasLs ? d.lsRatio : null;
+            const ls = (d.lsRatio !== null && Number.isFinite(d.lsRatio)) ? d.lsRatio : null;
+            const g1_lsExtremoContraIfc = (ls !== null) && ((ls >= 2.30 && ifcPre <= 0) || (ls <= 0.40 && ifcPre >= 0));
+            const lsExtremoDivCrit = (ls !== null && (ls >= 2.0 || ls <= 0.50));
+            const g2_divCritica = (lsExtremoDivCrit && Math.abs(ifcPre) >= 0.15);
+            const g3_liqImbalance = (d.nearFutImb !== null) && ((ifcPre > 0 && d.nearFutImb <= -0.15) || (ifcPre < 0 && d.nearFutImb >= 0.15));
+            const gatilhosVeto = [g1_lsExtremoContraIfc, g2_divCritica, g3_liqImbalance].filter(Boolean).length;
+            const veto = gatilhosVeto >= 2;
+
+            // [Ag5 - 👹 Teoria dos Jogos/Veto]
+            let ag5 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (L/S)' };
+            if (ls !== null || typeof d.isWeekend === 'boolean') {
                 const fdsLabel = d.isWeekend ? 'fim de semana (liquidez reduzida)' : 'dia útil';
                 let dir5 = 0;
                 let conv5 = d.isWeekend ? (isSwing ? 0.46 : 0.52) : 0.46;
-
                 if (ls !== null) {
-                    if (ls >= 2.2 && d.cvd !== null && d.cvd < 0) {
-                        veto = true;
-                        dir5 = -1;
-                        conv5 = 0.88;
-                    } else if (ls <= 0.55 && d.cvd !== null && d.cvd > 0) {
-                        veto = true;
-                        dir5 = 1;
-                        conv5 = 0.88;
-                    } else if (ls >= 2.0) {
-                        dir5 = -1;
-                        conv5 = 0.66;
-                    } else if (ls <= 0.55) {
-                        dir5 = 1;
-                        conv5 = 0.66;
-                    } else {
-                        dir5 = 0;
-                        conv5 = d.isWeekend ? (isSwing ? 0.46 : 0.52) : 0.48;
-                    }
+                    if (veto) { dir5 = ifcPre >= 0 ? -1 : 1; conv5 = 0.88; }
+                    else if (ls >= 2.0) { dir5 = -1; conv5 = 0.66; }
+                    else if (ls <= 0.55) { dir5 = 1; conv5 = 0.66; }
                 }
-
-                ag5 = {
-                    valid: true,
-                    dir: dir5,
-                    conv: conv5,
-                    resumo: `Top L/S ${ls !== null ? ls.toFixed(2) : 'N/A'} em ${fdsLabel}${veto ? ' — VETO ativado por assimetria extrema contra fluxo' : (ls !== null && ls >= 2.0 ? ' — atenção a crowding comprado/squeeze' : (ls !== null && ls <= 0.55 ? ' — atenção a crowding vendido/squeeze' : ' — sem armadilha extrema de liquidez'))}.`
-                };
+                ag5 = { valid: true, dir: dir5, conv: conv5, resumo: `L/S ${ls !== null ? ls.toFixed(2) : 'N/A'} (${fdsLabel}); veto=${veto ? 'Ativado' : 'Desativado'} (${gatilhosVeto}/3).` };
             }
 
-            // -----------------------------------------------------------------
-            // Cálculo exato (sem arredondar etapas intermediárias)
-            // -----------------------------------------------------------------
+            // Precisão interna completa (sem arredondar etapas intermediárias)
             const agentes = [ag1, ag2, ag3, ag4, ag5];
             const validos = agentes.filter(a => a.valid);
             const N = validos.length;
@@ -2693,11 +2514,9 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             const somaVetores = validos.reduce((acc, a) => acc + (a.dir * a.conv), 0);
             const ifc = N > 0 ? (somaVetores / N) : 0;
             const absIfc = Math.abs(ifc);
-
             const cmFrac = N > 0 ? (validos.reduce((acc, a) => acc + a.conv, 0) / N) : 0;
             const cmPct = Math.round(cmFrac * 100);
 
-            // Score Base Contínuo exato
             let scoreBase = 5.0;
             let tier = 'Neutro/Indeciso';
             if (absIfc < 0.40) {
@@ -2711,35 +2530,22 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 tier = 'Consenso Forte';
             }
 
-            // Divergências e Conflito Crítico (Passo A)
+            // Passo A — Conflito Crítico
             const hasBullHighConv = validos.some(a => a.dir === 1 && a.conv >= 0.70);
             const hasBearHighConv = validos.some(a => a.dir === -1 && a.conv >= 0.70);
             const conflitoCritico = (cmFrac >= 0.65 && hasBullHighConv && hasBearHighConv && absIfc < 0.25);
+            const scoreA = conflitoCritico ? Math.min(5.50, Math.max(0.00, scoreBase - 1.50)) : scoreBase;
 
-            const scoreA = conflitoCritico
-                ? Math.min(5.50, Math.max(0.00, scoreBase - 1.50))
-                : scoreBase;
+            // Passo B — Veto do Agente 5
+            const scoreFinal = veto ? Math.min(5.00, Math.max(0.00, scoreA - 2.00)) : scoreA;
 
-            // Veto do Agente 5 (Passo B)
-            const scoreFinal = veto
-                ? Math.min(5.00, Math.max(0.00, scoreA - 2.00))
-                : scoreA;
-
-            // Divergência Simples vs. Crítica
-            const lsExtremo = (d.lsRatio !== null && (d.lsRatio >= 2.0 || d.lsRatio <= 0.50));
-            const divCritica = veto || conflitoCritico || (lsExtremo && absIfc >= 0.15);
-
+            const divCritica = veto || conflitoCritico || g2_divCritica;
             const dirsAtivas = validos.filter(a => a.dir !== 0).map(a => a.dir);
             const haOposicao = dirsAtivas.some(x => x > 0) && dirsAtivas.some(x => x < 0);
             const rsiDivergePreco = (hasRsiBase && preco > 0 && ema21 && ((preco > ema21 && rsiBase < 45) || (preco < ema21 && rsiBase > 55)));
             const divSimples = haOposicao || rsiDivergePreco || (!isSwing && d.isWeekend && absIfc >= 0.40);
             const divFlag = (divCritica || divSimples) ? 'Sim' : 'Não';
 
-            let qualificacao = tier;
-            if (veto) qualificacao = 'Veto Ativado / Risco Assimétrico';
-            else if (conflitoCritico) qualificacao = 'Conflito Crítico / Polarização';
-
-            // Probabilidade Macro em [50%, 85%]
             const projecao = ifc >= 0.20 ? 'Alta' : (ifc <= -0.20 ? 'Queda' : 'Consolidação');
             let probBruta = 50 + Math.min(20, absIfc * 25) + Math.max(0, (cmFrac - 0.50) * 20);
             if (d.isWeekend) probBruta -= (isSwing ? 2 : 5);
@@ -2748,31 +2554,21 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             if (veto) probBruta -= 10;
             const probabilidade = Math.min(85, Math.max(50, Math.round(probBruta)));
 
-            // Níveis Técnicos e Setups
             const atrVal = atrBase || (preco * (isSwing ? 0.025 : 0.015));
             const s1 = Math.max(0, preco - atrVal * (isSwing ? 1.2 : 1.0));
             const s2 = Math.max(0, preco - atrVal * (isSwing ? 2.6 : 2.2));
             const r1 = preco + atrVal * (isSwing ? 1.2 : 1.0);
             const r2 = preco + atrVal * (isSwing ? 2.6 : 2.2);
 
-            // Spot DCA: 3 compras em ordem decrescente de preço (soma 100%) + 3 saídas em ordem crescente (soma 100%)
             const b1 = preco > 0 ? Math.max(0, preco - atrVal * (isSwing ? 0.6 : 0.5)) : 0;
             const b2 = preco > 0 ? Math.max(0, s1) : 0;
             const b3 = preco > 0 ? Math.max(0, s2) : 0;
-
             const t1 = preco > 0 ? (preco + atrVal * (isSwing ? 1.2 : 1.0)) : 0;
             const t2 = preco > 0 ? (preco + atrVal * (isSwing ? 2.4 : 2.0)) : 0;
             const t3 = preco > 0 ? (preco + atrVal * (isSwing ? 4.0 : 3.2)) : 0;
 
-            // Derivativos / Alavancagem
             const isNeutroDerivativos = neutroObrigatorioPorAgentes || veto || conflitoCritico || (absIfc < 0.40);
-            let posDeriv = 'Neutro';
-            let entDeriv = 'N/A';
-            let slDeriv = 'N/A';
-            let tpDeriv = 'N/A';
-            let gatilhoDeriv = '';
-            let fundDeriv = '';
-
+            let posDeriv = 'Neutro', entDeriv = 'N/A', slDeriv = 'N/A', tpDeriv = 'N/A', gatilhoDeriv = '', fundDeriv = '';
             const tfGatilho = isSwing ? '4H' : '1H';
             const levCap = isSwing ? 'Máx 2x, 1% banca; R:R mín 1:2.0' : 'Máx 3x, 1% banca; R:R mín 1:1.5';
 
@@ -2781,39 +2577,26 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 entDeriv = 'N/A — Veto Ativado';
                 slDeriv = 'N/A — Veto Ativado';
                 tpDeriv = 'N/A — Veto Ativado';
-                gatilhoDeriv = `Aguardar neutralização do veto/extremo de L/S (${d.lsRatio !== null ? d.lsRatio.toFixed(2) : 'N/A'}) e confirmação de fluxo; caso rompa ${fmtP(r1)} com volume e CVD alinhados, SL em ${fmtP(s1)}, alvo em ${fmtP(r2)} (R:R >= ${isSwing ? '1:2.0' : '1:1.5'}), invalidado se retornar abaixo de ${fmtP(s1)}.`;
-                fundDeriv = `Veto do Ag5 ativo bloqueia alavancagem direcional (Score teto 5.0/10, IFC ${(ifc >= 0 ? '+' : '') + ifc.toFixed(2)}).`;
+                gatilhoDeriv = `Close ${tfGatilho} > ${fmtP(r1)} + CVD/vol; SL ${fmtP(s1)}; TP ${fmtP(r2)} (R:R >= 1:1.5); inv < ${fmtP(s1)}.`;
+                fundDeriv = `Veto Ag5 (${gatilhosVeto}/3).`;
             } else if (isNeutroDerivativos) {
-                posDeriv = 'Neutro';
-                entDeriv = 'N/A';
-                slDeriv = 'N/A';
-                tpDeriv = 'N/A';
                 const rompeAlta = ifc >= 0;
                 const gatPreco = rompeAlta ? r1 : s1;
                 const stopPreco = rompeAlta ? s1 : r1;
                 const alvoPreco = rompeAlta ? (preco + atrVal * (isSwing ? 3.0 : 2.5)) : Math.max(0, preco - atrVal * (isSwing ? 3.0 : 2.5));
-                gatilhoDeriv = `Ativação apenas com fechamento ${tfGatilho} ${rompeAlta ? `acima de ${fmtP(gatPreco)}` : `abaixo de ${fmtP(gatPreco)}`} + confirmação de CVD/volume; SL técnico em ${fmtP(stopPreco)} e TP em ${fmtP(alvoPreco)} (R:R >= ${isSwing ? '1:2.0' : '1:1.5'}); invalidação se perder ${rompeAlta ? fmtP(s1) : fmtP(r1)} após gatilho.`;
-                fundDeriv = `Consenso abaixo do limiar operacional (${neutroObrigatorioPorAgentes ? 'N < 3' : (conflitoCritico ? 'Conflito Crítico' : `|IFC| ${absIfc.toFixed(2)} < 0.40`)}); posição neutra preserva capital.`;
+                gatilhoDeriv = `Close ${tfGatilho} ${rompeAlta ? '>' : '<'} ${fmtP(gatPreco)} + CVD/vol; SL ${fmtP(stopPreco)}; TP ${fmtP(alvoPreco)} (R:R >= 1:1.5); inv ${rompeAlta ? '<' : '>'} ${fmtP(stopPreco)}.`;
+                fundDeriv = `Neutral (${neutroObrigatorioPorAgentes ? 'N<3' : (conflitoCritico ? 'Conflict' : '|IFC|<0.40')}).`;
             } else {
                 const isLong = ifc >= 0.40;
                 posDeriv = isLong ? 'Long' : 'Short';
                 entDeriv = fmtP(preco);
-                if (isLong) {
-                    const riskDist = Math.max(atrVal * (isSwing ? 1.2 : 1.0), preco * (isSwing ? 0.01 : 0.005));
-                    const slNum = Math.max(0, preco - riskDist);
-                    const tpNum = preco + riskDist * (isSwing ? 2.5 : 2.0);
-                    slDeriv = fmtP(slNum);
-                    tpDeriv = fmtP(tpNum);
-                    gatilhoDeriv = `Manutenção/ativação acima de ${fmtP(preco)} com fluxo comprador; SL em ${fmtP(slNum)} e TP em ${fmtP(tpNum)} (R:R 1:${isSwing ? '2.5' : '2.0'}); invalidação com fechamento ${tfGatilho} abaixo de ${fmtP(slNum)}.`;
-                } else {
-                    const riskDist = Math.max(atrVal * (isSwing ? 1.2 : 1.0), preco * (isSwing ? 0.01 : 0.005));
-                    const slNum = preco + riskDist;
-                    const tpNum = Math.max(0, preco - riskDist * (isSwing ? 2.5 : 2.0));
-                    slDeriv = fmtP(slNum);
-                    tpDeriv = fmtP(tpNum);
-                    gatilhoDeriv = `Manutenção/ativação abaixo de ${fmtP(preco)} com fluxo vendedor; SL em ${fmtP(slNum)} e TP em ${fmtP(tpNum)} (R:R 1:${isSwing ? '2.5' : '2.0'}); invalidação com fechamento ${tfGatilho} acima de ${fmtP(slNum)}.`;
-                }
-                fundDeriv = `IFC ${(ifc >= 0 ? '+' : '') + ifc.toFixed(2)} em ${tier} sem veto ativo (Convicção Média ${cmPct}%).`;
+                const riskDist = Math.max(atrVal * (isSwing ? 1.2 : 1.0), preco * (isSwing ? 0.01 : 0.005));
+                const slNum = isLong ? Math.max(0, preco - riskDist) : (preco + riskDist);
+                const tpNum = isLong ? (preco + riskDist * (isSwing ? 2.5 : 2.0)) : Math.max(0, preco - riskDist * (isSwing ? 2.5 : 2.0));
+                slDeriv = fmtP(slNum);
+                tpDeriv = fmtP(tpNum);
+                gatilhoDeriv = `Hold ${fmtP(preco)} + flow; SL ${fmtP(slNum)}; TP ${fmtP(tpNum)} (R:R 1:${isSwing ? '2.5' : '2.0'}); inv ${tfGatilho} close ${isLong ? '<' : '>'} ${fmtP(slNum)}.`;
+                fundDeriv = `IFC ${(ifc >= 0 ? '+' : '') + ifc.toFixed(2)} | CM ${cmPct}%.`;
             }
 
             const agoraUtc = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
@@ -2821,14 +2604,15 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             const volDexStr = d.dexVol > 0 ? fmtCompactUsd(d.dexVol) : 'N/A';
             const oiStr = d.oi !== null ? fmt(d.oi, 2) : 'N/A';
             const cvdStr = d.cvd !== null ? ((d.cvd >= 0 ? '+' : '') + fmt(d.cvd, 2)) : 'N/A';
-            const lsStr = d.lsRatio !== null ? d.lsRatio.toFixed(2) : 'N/A';
+            const lsStr = ls !== null ? ls.toFixed(2) : 'N/A';
             const ifcStr = (ifc >= 0 ? '+' : '') + ifc.toFixed(2);
+            const sumVStr = (somaVetores >= 0 ? '+' : '') + somaVetores.toFixed(2);
 
-            return `**[${d.name}] | ${modeLabel} | ${agoraUtc}**
+            return `**[${d.name}] | ${agoraUtc}**
 
-**AUDIT:** Sessão: ${modeLabel} | Tier: ${tier} | IFC: ${ifcStr} | Convicção Média: ${cmPct}% | Div: ${divFlag} | Conflito Crítico: ${conflitoCritico ? 'Sim' : 'Não'} | Veto: ${veto ? 'Ativado' : 'Desativado'}
+**AUDIT:** Tier: ${tier} | IFC: ${ifcStr} | Convicção Média: ${cmPct}% | N: ${N} | sum(V): ${sumVStr} | Div: ${divFlag} | Conflito Crítico: ${conflitoCritico ? 'Sim' : 'Não'} | Veto: ${veto ? 'Ativado' : 'Desativado'}
 
-**📡 DADOS:** Preço: ${fmtP(preco)} | RSI(1h/1d): ${hasRsi1h ? rsi1h.toFixed(1) : 'N/A'}/${hasRsi1d ? rsi1d.toFixed(1) : 'N/A'} | Vol 24h (CEX/DEX): ${volCexStr}/${volDexStr} | OI: ${oiStr} | CVD: ${cvdStr} | L/S: ${lsStr}
+**📡 DADOS:** Preço: ${fmtP(preco)} | RSI(1h/1d): ${hasRsi1h ? tf1h.rsi.toFixed(1) : 'N/A'}/${hasRsi1d ? tf1d.rsi.toFixed(1) : 'N/A'} | Vol 24h (CEX/DEX): ${volCexStr}/${volDexStr} | OI: ${oiStr} | CVD: ${cvdStr} | L/S: ${lsStr}
 
 **ANALISE DOS AGENTES**
 - 👽 EMAs: ${ag1.resumo}
@@ -2838,23 +2622,23 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 - 👹 Teoria dos Jogos: ${ag5.resumo}
 
 **🔬 SINTESE E METRICAS**
-- Score de Confluência: **${scoreFinal.toFixed(1)}/10** (${qualificacao} | Tier: ${tier} | Div. Crítica: ${divCritica ? 'Sim' : 'Não'})
+- Score de Confluência: **${scoreFinal.toFixed(1)}/10** (${tier} | Tier: ${tier} | Div. Crítica: ${divCritica ? 'Sim' : 'Não'})
 - Projeção Macro: ${projecao} (Probabilidade: ${probabilidade}%)
 
 | Nível Técnico | Preço ($) | Justificativa Estrutural |
 | :--- | :--- | :--- |
-| Suporte 1 (Imediato) | ${fmtP(s1)} | Defesa imediata (~${isSwing ? '1.2x' : '1.0x'} ${atrOrigem} abaixo do spot) |
-| Suporte 2 (Estrutural) | ${fmtP(s2)} | Zona profunda de liquidez (~${isSwing ? '2.6x' : '2.2x'} ${atrOrigem} abaixo do spot) |
-| Resistência 1 (Imediata) | ${fmtP(r1)} | Oferta imediata (~${isSwing ? '1.2x' : '1.0x'} ${atrOrigem} acima do spot) |
-| Resistência 2 (Macro) | ${fmtP(r2)} | Barreira estendida de referência (~${isSwing ? '2.6x' : '2.2x'} ${atrOrigem} acima do spot) |
+| Suporte 1 (Imediato) | ${fmtP(s1)} | ${atrOrigem} (${isSwing ? '1.2x' : '1.0x'}) |
+| Suporte 2 (Estrutural) | ${fmtP(s2)} | ${atrOrigem} (${isSwing ? '2.6x' : '2.2x'}) |
+| Resistência 1 (Imediata) | ${fmtP(r1)} | ${atrOrigem} (${isSwing ? '1.2x' : '1.0x'}) |
+| Resistência 2 (Macro) | ${fmtP(r2)} | ${atrOrigem} (${isSwing ? '2.6x' : '2.2x'}) |
 
 **ESTRATEGIA SPOT DCA** (Soma das alocações = 100% | Soma das realizações = 100%)
-- **Compra 1 (Z1):** Preço: ${fmtP(b1)} | Alocação: 30% | Liquidez: Recuo curto (~${isSwing ? '0.6x' : '0.5x'} ${atrOrigem})
-- **Compra 2 (Z2):** Preço: ${fmtP(b2)} | Alocação: 35% | Liquidez: Suporte imediato S1 (~${isSwing ? '1.2x' : '1.0x'} ${atrOrigem})
-- **Compra 3 (Z3):** Preço: ${fmtP(b3)} | Alocação: 35% | Liquidez: Suporte estrutural S2 (~${isSwing ? '2.6x' : '2.2x'} ${atrOrigem})
-- **Saída/Alvo 1 (Z1):** Preço: ${fmtP(t1)} | Realização: 35% | Liquidez: Resistência imediata R1 (~${isSwing ? '1.2x' : '1.0x'} ${atrOrigem})
-- **Saída/Alvo 2 (Z2):** Preço: ${fmtP(t2)} | Realização: 35% | Liquidez: Extensão intermediária (~${isSwing ? '2.4x' : '2.0x'} ${atrOrigem})
-- **Saída/Alvo 3 (Z3):** Preço: ${fmtP(t3)} | Realização: 30% | Liquidez: Resistência estendida (~${isSwing ? '4.0x' : '3.2x'} ${atrOrigem})
+- **Compra 1 (Z1):** Preço: ${fmtP(b1)} | Alocação: 30% | Liquidez: ${atrOrigem} (${isSwing ? '0.6x' : '0.5x'})
+- **Compra 2 (Z2):** Preço: ${fmtP(b2)} | Alocação: 35% | Liquidez: S1
+- **Compra 3 (Z3):** Preço: ${fmtP(b3)} | Alocação: 35% | Liquidez: S2
+- **Saída/Alvo 1 (Z1):** Preço: ${fmtP(t1)} | Realização: 35% | Liquidez: R1
+- **Saída/Alvo 2 (Z2):** Preço: ${fmtP(t2)} | Realização: 35% | Liquidez: ${atrOrigem} (${isSwing ? '2.4x' : '2.0x'})
+- **Saída/Alvo 3 (Z3):** Preço: ${fmtP(t3)} | Realização: 30% | Liquidez: ${atrOrigem} (${isSwing ? '4.0x' : '3.2x'})
 
 **DERIVATIVOS / ALAVANCAGEM**
 - Posição: ${posDeriv} | Entrada: ${entDeriv} | SL: ${slDeriv} | TP: ${tpDeriv} | Risco/Alavancagem: ${levCap} | Gatilho/Invalidação: ${gatilhoDeriv} | Fundamentação: ${fundDeriv}
@@ -2864,7 +2648,7 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
         
         async function runAnalysis(mode = 'intraday') {
             if (currentCrypto.symbol === 'BNSOLUSDT' || currentCrypto.symbol === 'WBETHUSDT') {
-                aiToast('❌ Análise desativada para BNSOL e WBETH.');
+                aiToast('❌ BNSOL / WBETH');
                 return;
             }
             if (globalCooldown > 0) { aiToast('⏳ Aguarde o tempo de recarga!'); return; }
@@ -2885,28 +2669,22 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
             aiState.runningAnalysis = true;
             const activeCard = document.getElementById(normalizedMode === 'swing' ? 'cardAnaliseSwing' : 'cardAnaliseIntraday');
             if (activeCard) activeCard.classList.add('loading');
-            setStatus('loading', `Processando regras dos agentes (${normalizedMode === 'swing' ? 'Swing 4H/1D' : 'Intraday 15m/1H'})...`);
+            setStatus('loading', normalizedMode);
             const panel = document.getElementById('resultPanel');
             const body = document.getElementById('resultBody');
             panel.classList.add('visible');
-            body.textContent = '⚙️ Executando motor multiagente determinístico...';
 
             try {
                 const res = gerarRelatorioDeterministico(aiState.structuredData, normalizedMode);
                 body.textContent = res;
-                setStatus('connected', 'Motor Local');
-                aiToast(`✅ Relatório ${normalizedMode === 'swing' ? 'Swing (4H/1D)' : 'Intraday (15m/1H)'} gerado via código!`);
+                setStatus('connected', 'Motor Local Pronto');
+                aiToast('✅ Relatório gerado via código!');
                 
-                const agora = new Date();
-                const dataHoraStr = agora.toLocaleString('pt-BR');
-                const headerData = `===========================================\n🕒 ANÁLISE GERADA EM: ${dataHoraStr}\n🧭 SESSÃO: ${normalizedMode === 'swing' ? 'SWING / POSIÇÃO (4H/1D)' : 'INTRADAY (15m/1H)'}\n🌐 CAMPO: CRIPTOMOEDAS\n===========================================\n\n`;
-                const relatorioFinal = headerData + res;
-                localStorage.setItem('cryptoUltimaAnaliseIA', relatorioFinal);
-                localStorage.setItem(`cryptoUltimaAnaliseIA_${normalizedMode}`, relatorioFinal);
+                localStorage.setItem('cryptoUltimaAnaliseIA', res);
+                localStorage.setItem(`cryptoUltimaAnaliseIA_${normalizedMode}`, res);
             } catch(e) {
                 body.textContent = `Erro: ${e.message}`;
-                setStatus('error', 'Erro');
-                aiToast('❌ Erro ao gerar relatório.');
+                setStatus('error', 'Error');
             }
             
             if (activeCard) activeCard.classList.remove('loading');
@@ -2924,7 +2702,7 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
         function exportarBackup() {
             const dados = localStorage.getItem('cryptoTradesData');
             if (!dados || dados === '[]') {
-                aiToast("Não há dados de operações para exportar.");
+                aiToast('Sem registros.');
                 return;
             }
 
@@ -2941,7 +2719,7 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
             document.body.removeChild(link);
             URL.revokeObjectURL(link.href);
             
-            aiToast("✅ Backup exportado com sucesso!");
+            aiToast('✅ Backup exportado com sucesso!');
         }
 
         function validarTradesImportados(jsonDados) {
@@ -2967,18 +2745,18 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
                     const conteudo = e.target.result;
                     const jsonDados = JSON.parse(conteudo);
                     if (!validarTradesImportados(jsonDados)) {
-                        throw new Error("Formato inválido ou campos numéricos/direção corrompidos no JSON.");
+                        throw new Error("Invalid JSON");
                     }
                     
-                    mostrarConfirmacao("Isto substituirá TODOS os seus registros atuais pelos do arquivo de backup. Deseja continuar?", () => {
+                    mostrarConfirmacao('Isto substituirá TODOS os seus registros atuais pelos do arquivo de backup. Deseja continuar?', () => {
                         localStorage.setItem('cryptoTradesData', JSON.stringify(jsonDados));
                         carregarDados();
                         atualizarDashboard();
-                        aiToast("📥 Backup importado com sucesso!");
+                        aiToast('📥 Backup importado com sucesso!');
                         document.getElementById('importBackupFile').value = '';
                     });
                 } catch (err) {
-                    aiToast("Erro ao importar arquivo: " + err.message, 4000);
+                    aiToast("Error: " + err.message, 4000);
                     document.getElementById('importBackupFile').value = '';
                 }
             };
@@ -3008,12 +2786,12 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
 
         async function atualizarDadosStaking() {
             if (stakingUpdateCooldown > 0) {
-                aiToast(`⏳ Aguarde ${stakingUpdateCooldown}s para atualizar novamente.`);
+                aiToast(`⏳ Aguarde ${stakingUpdateCooldown}s`);
                 return;
             }
 
             const btn = document.getElementById('btnAtualizarAPY');
-            btn.textContent = '⏳ Atualizando...';
+            btn.textContent = '⏳...';
             
             await fetchGlobalYields();
             await fetchStakingPrices();
@@ -3065,9 +2843,9 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
             const stepSize = years / steps;
 
             for (let i = 0; i <= steps; i++) {
-                const t = i * stepSize;
-                const amount = principal * Math.pow(1 + (apy / 100), t);
-                labels.push(t.toFixed(1) + 'a');
+                const tStep = i * stepSize;
+                const amount = principal * Math.pow(1 + (apy / 100), tStep);
+                labels.push(tStep.toFixed(1) + 'y');
                 dataPrincipal.push(principal);
                 dataLucro.push(amount - principal);
             }
