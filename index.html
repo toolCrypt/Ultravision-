@@ -926,7 +926,8 @@
             <div id="warningModalBody" style="color: var(--cy-text); line-height: 1.6; margin-bottom: 20px; max-height: 60vh; overflow-y: auto; padding-right: 10px; white-space: pre-wrap; user-select: text; font-size: 14px;">1- O relatório é gerado localmente por regras matemáticas.
 2- Se apagar os dados do navegador, apagará todos os dados preenchidos no registro de trades; portanto, faça o backup caso precise apagar.
 3- Análises geradas por regras matemáticas e indicadores são apenas apoio estatístico/técnico e não constituem recomendação de investimento.
-4- Métricas como Drawdown refletem a curva de P&L líquido acumulado dos trades fechados (assumindo cotação linear em USD).</div>
+4- Métricas como Drawdown refletem a curva de P&L líquido acumulado dos trades fechados (assumindo cotação linear em USD).
+⚠️ Atenção: excessivas solicitações de análises em um curto espaço de tempo podem causar bloqueios temporários nas APIs.</div>
             <div class="modal-actions info-actions">
                 <button class="btn-cancel" id="btnWarningCiente" onclick="fecharWarning()">Estou Ciente</button>
             </div>
@@ -985,7 +986,9 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 <div class="modal-title" id="doacaoModalTitle">Apoie o Projeto</div>
                 <button class="modal-close" onclick="fecharDoacao()">&times;</button>
             </div>
-            <div id="doacaoModalBody" style="color: var(--cy-text); line-height: 1.6; margin-bottom: 20px; max-height: 60vh; overflow-y: auto; padding-right: 10px; white-space: pre-wrap; user-select: text; font-size: 14px;">🥷✌️ Gosta do app? Você pode me fazer doações através dos endereços:
+            <div id="doacaoModalBody" style="color: var(--cy-text); line-height: 1.6; margin-bottom: 20px; max-height: 60vh; overflow-y: auto; padding-right: 10px; white-space: pre-wrap; user-select: text; font-size: 14px;">⚠️ Sempre recarregue a página para realizar um novo backup.
+            
+🥷✌️ Gosta do app? Você pode me fazer doações através dos endereços:
 
 🅱️ Bitcoin : bc1q290hcsayv7nx5evrfl6f95hrxegzkwhclu0dg3
 
@@ -1111,8 +1114,48 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 
         let globalYields = { BNSOL: '≈ 6.50%', WBETH: '≈ 3.00%' };
 
-        async function fetchStakingPrices() {
-            const data = await safeFetchJson('https://api.binance.com/api/v3/ticker/price');
+        // ── CACHE LOCAL INTELIGENTE (TTL 45–50s) + DEDUPLICAÇÃO DE REQUISIÇÕES ──
+        const SMART_CACHE_TTL_MS = 48000; // 48s (dentro de 45–50s)
+        const smartCacheStore = new Map();
+        const smartInflightStore = new Map();
+
+        function readSmartCache(key, allowStale = false) {
+            const entry = smartCacheStore.get(key);
+            if (!entry) return null;
+            const age = Date.now() - entry.ts;
+            if (age <= entry.ttlMs) return entry.value;
+            if (allowStale) return entry.value;
+            return null;
+        }
+
+        function writeSmartCache(key, value, ttlMs = SMART_CACHE_TTL_MS) {
+            smartCacheStore.set(key, { value, ts: Date.now(), ttlMs });
+            try {
+                sessionStorage.setItem('cy_smart_cache_' + key, JSON.stringify({ value, ts: Date.now(), ttlMs }));
+            } catch (e) {}
+        }
+
+        function hydrateSmartCacheFromSession() {
+            try {
+                const now = Date.now();
+                for (let i = 0; i < sessionStorage.length; i++) {
+                    const k = sessionStorage.key(i);
+                    if (!k || !k.startsWith('cy_smart_cache_')) continue;
+                    const raw = sessionStorage.getItem(k);
+                    if (!raw) continue;
+                    const parsed = JSON.parse(raw);
+                    if (parsed && typeof parsed.ts === 'number' && (now - parsed.ts) <= (parsed.ttlMs || SMART_CACHE_TTL_MS) * 2) {
+                        smartCacheStore.set(k.replace('cy_smart_cache_', ''), parsed);
+                    }
+                }
+            } catch (e) {}
+        }
+        hydrateSmartCacheFromSession();
+
+        async function fetchStakingPrices(forceRefresh = false) {
+            const cacheKey = 'binance_ticker_price';
+            const cached = !forceRefresh ? readSmartCache(cacheKey) : null;
+            const data = cached !== null ? cached : await safeFetchJson('https://api.binance.com/api/v3/ticker/price', 8000, 1, cacheKey);
             if (!Array.isArray(data)) return;
             data.forEach(t => {
                 if (!t || typeof t.symbol !== 'string') return;
@@ -1128,8 +1171,10 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             });
         }
 
-        async function fetchGlobalYields() {
-            const dYield = await safeFetchJson('https://yields.llama.fi/pools');
+        async function fetchGlobalYields(forceRefresh = false) {
+            const cacheKey = 'llama_yields_pools';
+            const cached = !forceRefresh ? readSmartCache(cacheKey) : null;
+            const dYield = cached !== null ? cached : await safeFetchJson('https://yields.llama.fi/pools', 8000, 1, cacheKey);
             if (dYield && Array.isArray(dYield.data)) {
                 const pools = dYield.data;
                 
@@ -1782,8 +1827,15 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
         // MOTOR MULTIAGENTE DETERMINÍSTICO (PRECISÃO E ESTRUTURA MULTIAGENTES)
         // =========================================================================
 
+        const ANALYSIS_COOLDOWN_SEC = 60; // Cooldown inteligente de 60s
         let globalCooldown = 0;
         let globalCooldownTimer = null;
+
+        function formatCooldownLabel(seconds) {
+            const mins = Math.floor(seconds / 60);
+            const secs = seconds % 60;
+            return `${mins}:${String(secs).padStart(2, '0')}`;
+        }
 
         function acessarCriptoSelecionada() {
             const sel = document.getElementById('cryptoSelect');
@@ -1798,7 +1850,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 
         function startGlobalCooldown() {
             if (globalCooldown > 0) return;
-            globalCooldown = 15;
+            globalCooldown = ANALYSIS_COOLDOWN_SEC;
             
             const cardIntraday = document.getElementById('cardAnaliseIntraday');
             const cardSwing = document.getElementById('cardAnaliseSwing');
@@ -1811,7 +1863,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             if (cardSwing) cardSwing.classList.add('disabled');
 
             const updateText = (seconds) => {
-                const text = `⏳ Aguarde (${seconds}s)`;
+                const text = `⏳ Aguarde (${formatCooldownLabel(seconds)})`;
                 if (labelIntraday) labelIntraday.textContent = text;
                 if (labelSwing) labelSwing.textContent = text;
             };
@@ -1915,17 +1967,19 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             
             document.getElementById('cardAnaliseIntraday').style.pointerEvents = 'auto';
             document.getElementById('cardAnaliseSwing').style.pointerEvents = 'auto';
-            document.getElementById('labelAnaliseIntraday').textContent = 'Sessão Intraday';
-            document.getElementById('labelAnaliseSwing').textContent = 'Sessão Swing / Posição';
-            setSessionModeUI('intraday');
-
             if (globalCooldown === 0) {
+                document.getElementById('labelAnaliseIntraday').textContent = 'Sessão Intraday';
+                document.getElementById('labelAnaliseSwing').textContent = 'Sessão Swing / Posição';
                 document.getElementById('cardAnaliseIntraday').classList.remove('disabled');
                 document.getElementById('cardAnaliseSwing').classList.remove('disabled');
             } else {
+                const txt = `⏳ Aguarde (${formatCooldownLabel(globalCooldown)})`;
+                document.getElementById('labelAnaliseIntraday').textContent = txt;
+                document.getElementById('labelAnaliseSwing').textContent = txt;
                 document.getElementById('cardAnaliseIntraday').classList.add('disabled');
                 document.getElementById('cardAnaliseSwing').classList.add('disabled');
             }
+            setSessionModeUI('intraday');
 
             ['dex24h','tvl','stablecoins','stablecoinFlow','fees','feesStatus','oi','cvd','lsRatio','lsSplit','bookBid','bookAsk'].forEach(id => {
                 document.getElementById(id).innerHTML = '—';
@@ -1951,7 +2005,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             configurarModoPrincipal();
         }
 
-        function aiToast(msg, dur = 2800) {
+        function aiToast(msg, dur = 3500) {
             const el = document.getElementById('ai-toast'); el.textContent = msg;
             el.classList.add('show'); setTimeout(() => el.classList.remove('show'), dur);
         }
@@ -2028,17 +2082,55 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             return `$${n.toFixed(2)}`;
         }
 
-        async function safeFetchJson(url, timeoutMs = 8000) {
-            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-            try {
-                const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
-                if (!res.ok) return null;
-                return await res.json();
-            } catch (e) {
+        async function safeFetchJson(url, timeoutMs = 8000, retries = 1, cacheKey = null, ttlMs = SMART_CACHE_TTL_MS) {
+            const key = cacheKey || url;
+            const freshCached = readSmartCache(key, false);
+            if (freshCached !== null) return freshCached;
+
+            if (smartInflightStore.has(key)) {
+                return smartInflightStore.get(key);
+            }
+
+            const execPromise = (async () => {
+                for (let attempt = 0; attempt <= retries; attempt++) {
+                    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+                    try {
+                        const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+                        if (!res.ok) {
+                            if (res.status === 429) {
+                                const stale = readSmartCache(key, true);
+                                if (stale !== null) return stale;
+                            }
+                            if (attempt < retries && (res.status === 429 || res.status >= 500)) {
+                                await new Promise(r => setTimeout(r, 350 * (attempt + 1)));
+                                continue;
+                            }
+                            const staleFallback = readSmartCache(key, true);
+                            return staleFallback !== null ? staleFallback : null;
+                        }
+                        const json = await res.json();
+                        writeSmartCache(key, json, ttlMs);
+                        return json;
+                    } catch (e) {
+                        if (attempt < retries) {
+                            await new Promise(r => setTimeout(r, 350 * (attempt + 1)));
+                            continue;
+                        }
+                        const staleFallback = readSmartCache(key, true);
+                        return staleFallback !== null ? staleFallback : null;
+                    } finally {
+                        if (timer) clearTimeout(timer);
+                    }
+                }
                 return null;
+            })();
+
+            smartInflightStore.set(key, execPromise);
+            try {
+                return await execPromise;
             } finally {
-                if (timer) clearTimeout(timer);
+                smartInflightStore.delete(key);
             }
         }
 
@@ -2063,41 +2155,369 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             return { vol, count };
         }
 
+        function calcOrderBookVWAP(levels, maxVolUsd = 0) {
+            if (!Array.isArray(levels) || levels.length === 0) return null;
+            let sumPQ = 0;
+            let sumQ = 0;
+            let accUsd = 0;
+            for (const lvl of levels) {
+                if (!Array.isArray(lvl) || lvl.length < 2) continue;
+                const p = parseFloat(lvl[0]);
+                const q = parseFloat(lvl[1]);
+                if (!Number.isFinite(p) || !Number.isFinite(q) || p <= 0 || q <= 0) continue;
+                const usd = p * q;
+                if (maxVolUsd > 0 && accUsd + usd > maxVolUsd) {
+                    const remUsd = Math.max(0, maxVolUsd - accUsd);
+                    const remQ = remUsd / p;
+                    sumPQ += p * remQ;
+                    sumQ += remQ;
+                    break;
+                }
+                sumPQ += usd;
+                sumQ += q;
+                accUsd += usd;
+            }
+            return sumQ > 0 ? sumPQ / sumQ : null;
+        }
+
+        function calcAggTradesMetrics(trades) {
+            if (!Array.isArray(trades) || trades.length === 0) {
+                return {
+                    netQty: null, netUsd: null, totalVolUsd: 0, buyVolUsd: 0, sellVolUsd: 0,
+                    deltaPct: null, vwap: null, tradeCount: 0, windowSec: 0,
+                    largeBuyUsd: 0, largeSellUsd: 0, whaleCount: 0
+                };
+            }
+            let netQty = 0, netUsd = 0, totalVolUsd = 0, buyVolUsd = 0, sellVolUsd = 0;
+            let sumPQ = 0, sumQ = 0, minT = Infinity, maxT = -Infinity;
+            const sizes = [];
+            const parsed = [];
+
+            for (const tr of trades) {
+                if (!tr) continue;
+                const p = parseFloat(tr.p);
+                const q = parseFloat(tr.q);
+                const t = parseFloat(tr.T);
+                if (!Number.isFinite(p) || !Number.isFinite(q) || p <= 0 || q <= 0) continue;
+                const usd = p * q;
+                const isSellerMaker = Boolean(tr.m);
+                const signedQty = isSellerMaker ? -q : q;
+                netQty += signedQty;
+                netUsd += signedQty * p;
+                totalVolUsd += usd;
+                if (isSellerMaker) sellVolUsd += usd;
+                else buyVolUsd += usd;
+                sumPQ += usd;
+                sumQ += q;
+                sizes.push(usd);
+                parsed.push({ usd, isSellerMaker });
+                if (Number.isFinite(t)) {
+                    if (t < minT) minT = t;
+                    if (t > maxT) maxT = t;
+                }
+            }
+
+            sizes.sort((a, b) => a - b);
+            const p95 = sizes.length > 0 ? sizes[Math.floor(sizes.length * 0.95)] : Infinity;
+            const whaleThreshold = Math.max(25000, p95);
+            let largeBuyUsd = 0, largeSellUsd = 0, whaleCount = 0;
+            for (const item of parsed) {
+                if (item.usd >= whaleThreshold) {
+                    whaleCount++;
+                    if (item.isSellerMaker) largeSellUsd += item.usd;
+                    else largeBuyUsd += item.usd;
+                }
+            }
+
+            const deltaPct = totalVolUsd > 0 ? ((buyVolUsd - sellVolUsd) / totalVolUsd) * 100 : null;
+            const vwap = sumQ > 0 ? sumPQ / sumQ : null;
+            const windowSec = (Number.isFinite(minT) && Number.isFinite(maxT) && maxT > minT) ? Math.round((maxT - minT) / 1000) : 0;
+
+            return {
+                netQty, netUsd, totalVolUsd, buyVolUsd, sellVolUsd,
+                deltaPct, vwap, tradeCount: parsed.length, windowSec,
+                largeBuyUsd, largeSellUsd, whaleCount
+            };
+        }
+
+        function calcCandleAnatomy(k) {
+            if (!Array.isArray(k) || k.length < 5) return null;
+            const open = parseFloat(k[1]);
+            const high = parseFloat(k[2]);
+            const low = parseFloat(k[3]);
+            const close = parseFloat(k[4]);
+            const vol = parseFloat(k[5]) || 0;
+            const takerBuyVol = parseFloat(k[9]);
+            if (![open, high, low, close].every(Number.isFinite) || close <= 0) return null;
+
+            const range = Math.max(1e-9, high - low);
+            const body = close - open;
+            const bodyAbs = Math.abs(body);
+            const upperWick = Math.max(0, high - Math.max(open, close));
+            const lowerWick = Math.max(0, Math.min(open, close) - low);
+
+            const bodyPctRange = Math.min(100, (bodyAbs / range) * 100);
+            const upperWickPctRange = Math.min(100, (upperWick / range) * 100);
+            const lowerWickPctRange = Math.min(100, (lowerWick / range) * 100);
+            const rangePctPrice = (range / close) * 100;
+            const direction = body > 0 ? 'Alta' : (body < 0 ? 'Baixa' : 'Neutro');
+            const dirSign = body > 0 ? 1 : (body < 0 ? -1 : 0);
+
+            const buyRatio = (vol > 0 && Number.isFinite(takerBuyVol)) ? (takerBuyVol / vol) : null;
+            const candleDeltaPct = buyRatio !== null ? ((buyRatio * 2) - 1) * 100 : null;
+
+            let pattern = 'Indecisão/Spinning';
+            if (bodyPctRange <= 12 && (upperWickPctRange + lowerWickPctRange) >= 65) {
+                pattern = 'Doji';
+            } else if (lowerWick >= bodyAbs * 2.0 && upperWick <= bodyAbs * 0.5 && bodyAbs > 0) {
+                pattern = dirSign >= 0 ? 'Martelo/Rejeição Inf' : 'Pin Bar Altista';
+            } else if (upperWick >= bodyAbs * 2.0 && lowerWick <= bodyAbs * 0.5 && bodyAbs > 0) {
+                pattern = dirSign <= 0 ? 'Estrela Cadente/Rejeição Sup' : 'Pin Bar Baixista';
+            } else if (bodyPctRange >= 70 && upperWickPctRange <= 15 && lowerWickPctRange <= 15) {
+                pattern = dirSign > 0 ? 'Marubozu Alta' : 'Marubozu Baixa';
+            } else if (bodyPctRange >= 50) {
+                pattern = dirSign > 0 ? 'Impulso Alta' : 'Impulso Baixa';
+            }
+
+            const wickBias = (lowerWick - upperWick) / range; // +1 rejeição inf forte, -1 rejeição sup forte
+
+            return {
+                open, high, low, close, range, body, bodyAbs,
+                upperWick, lowerWick, bodyPctRange, upperWickPctRange, lowerWickPctRange,
+                rangePctPrice, direction, dirSign, candleDeltaPct, pattern, wickBias
+            };
+        }
+
+        function calcKlineSessionMetrics(klines) {
+            if (!Array.isArray(klines) || klines.length < 2) return null;
+            const closed = klines.slice(0, -1);
+            const current = klines[klines.length - 1];
+
+            const closes = klines.map(c => parseFloat(c[4])).filter(Number.isFinite);
+            const highs = klines.map(c => parseFloat(c[2])).filter(Number.isFinite);
+            const lows = klines.map(c => parseFloat(c[3])).filter(Number.isFinite);
+            const vols = closed.map(c => parseFloat(c[5])).filter(v => Number.isFinite(v) && v >= 0);
+
+            const lastVol = parseFloat(current[5]);
+            const avgVol = vols.length > 0 ? vols.reduce((a, b) => a + b, 0) / vols.length : 0;
+            const rvol = (avgVol > 0 && Number.isFinite(lastVol)) ? lastVol / avgVol : null;
+
+            const takerBuyVols = klines.map(c => parseFloat(c[9])).filter(Number.isFinite);
+            const totalVols = klines.map(c => parseFloat(c[5])).filter(v => Number.isFinite(v) && v > 0);
+            let klineDeltaPct = null;
+            if (takerBuyVols.length === totalVols.length && totalVols.length > 0) {
+                const sumBuy = takerBuyVols.reduce((a, b) => a + b, 0);
+                const sumTot = totalVols.reduce((a, b) => a + b, 0);
+                if (sumTot > 0) klineDeltaPct = ((sumBuy - (sumTot - sumBuy)) / sumTot) * 100;
+            }
+
+            // Session VWAP (últimas 24 velas ou desde o início disponível)
+            const vwapSlice = klines.slice(-Math.min(klines.length, 96));
+            let pvSum = 0, vSum = 0;
+            for (const c of vwapSlice) {
+                const h = parseFloat(c[2]), l = parseFloat(c[3]), cl = parseFloat(c[4]), v = parseFloat(c[5]);
+                if (!Number.isFinite(h) || !Number.isFinite(l) || !Number.isFinite(cl) || !Number.isFinite(v) || v <= 0) continue;
+                const typical = (h + l + cl) / 3;
+                pvSum += typical * v;
+                vSum += v;
+            }
+            const vwap = vSum > 0 ? pvSum / vSum : null;
+
+            // Volume Profile simplificado (POC aproximado nos últimos 100 candles)
+            const vpSlice = klines.slice(-Math.min(klines.length, 100));
+            let pocPrice = null, maxBucketVol = -1;
+            if (vpSlice.length > 0) {
+                const minP = Math.min(...vpSlice.map(c => parseFloat(c[3])).filter(Number.isFinite));
+                const maxP = Math.max(...vpSlice.map(c => parseFloat(c[2])).filter(Number.isFinite));
+                if (Number.isFinite(minP) && Number.isFinite(maxP) && maxP > minP) {
+                    const bins = 24;
+                    const step = (maxP - minP) / bins;
+                    const buckets = new Array(bins).fill(0);
+                    for (const c of vpSlice) {
+                        const cl = parseFloat(c[4]), v = parseFloat(c[5]);
+                        if (!Number.isFinite(cl) || !Number.isFinite(v) || v <= 0) continue;
+                        const idx = Math.min(bins - 1, Math.max(0, Math.floor((cl - minP) / step)));
+                        buckets[idx] += v;
+                    }
+                    for (let i = 0; i < bins; i++) {
+                        if (buckets[i] > maxBucketVol) {
+                            maxBucketVol = buckets[i];
+                            pocPrice = minP + (i + 0.5) * step;
+                        }
+                    }
+                }
+            }
+
+            // ATR% e volatilidade relativa
+            const atr = calcATR(klines, 14);
+            const price = closes[closes.length - 1];
+            const atrPct = (atr !== null && price > 0) ? (atr / price) * 100 : null;
+
+            // Swing High/Low (20 candles anteriores)
+            const recentLow = lows.length > 1 ? Math.min(...lows.slice(-21, -1)) : (lows[0] || price);
+            const recentHigh = highs.length > 1 ? Math.max(...highs.slice(-21, -1)) : (highs[0] || price);
+
+            // Retornos percentuais recentes
+            const ret1 = closes.length >= 2 && closes[closes.length - 2] > 0 ? ((price - closes[closes.length - 2]) / closes[closes.length - 2]) * 100 : null;
+            const ret4 = closes.length >= 5 && closes[closes.length - 5] > 0 ? ((price - closes[closes.length - 5]) / closes[closes.length - 5]) * 100 : null;
+            const ret24 = closes.length >= 25 && closes[closes.length - 25] > 0 ? ((price - closes[closes.length - 25]) / closes[closes.length - 25]) * 100 : null;
+
+            // Divergência RSI simples (últimas 14 velas)
+            let rsiDivergence = 'Nenhuma';
+            if (closes.length >= 30) {
+                const rsiPrev = calcRSI(closes.slice(0, -5), 14);
+                const rsiCurr = calcRSI(closes, 14);
+                const pPrev = closes[closes.length - 6];
+                if (rsiPrev !== null && rsiCurr !== null && pPrev > 0) {
+                    if (price > pPrev * 1.005 && rsiCurr < rsiPrev - 3) rsiDivergence = 'Baixista (Preço↑ RSI↓)';
+                    else if (price < pPrev * 0.995 && rsiCurr > rsiPrev + 3) rsiDivergence = 'Altista (Preço↓ RSI↑)';
+                }
+            }
+
+            const anatomyAtual = calcCandleAnatomy(current);
+            const anatomyAnterior = calcCandleAnatomy(closed[closed.length - 1]);
+            const engolfo = (anatomyAtual && anatomyAnterior)
+                ? ((anatomyAtual.dirSign > 0 && anatomyAnterior.dirSign < 0 && anatomyAtual.close >= anatomyAnterior.open && anatomyAtual.open <= anatomyAnterior.close) ||
+                   (anatomyAtual.dirSign < 0 && anatomyAnterior.dirSign > 0 && anatomyAtual.close <= anatomyAnterior.open && anatomyAtual.open >= anatomyAnterior.close))
+                : false;
+
+            const anatomy = anatomyAtual ? {
+                atual: anatomyAtual,
+                anterior: anatomyAnterior,
+                engolfo,
+                scoreDir: Math.max(-1, Math.min(1, (anatomyAtual.dirSign * (anatomyAtual.bodyPctRange / 100) * 0.7) + (anatomyAtual.wickBias * 0.3) + (engolfo ? anatomyAtual.dirSign * 0.15 : 0)))
+            } : null;
+
+            return {
+                price,
+                rsi: calcRSI(closes, 14),
+                bb: calcBollinger(closes, 20),
+                ema9: calcEMA(closes, 9),
+                ema21: calcEMA(closes, 21),
+                ema50: calcEMA(closes, 50),
+                ema200: calcEMA(closes, 200),
+                atr,
+                atrPct,
+                rvol,
+                klineDeltaPct,
+                vwap,
+                pocPrice,
+                recentLow,
+                recentHigh,
+                ret1,
+                ret4,
+                ret24,
+                rsiDivergence,
+                anatomy,
+                candlesCount: closes.length,
+                atual: current,
+                anterior: closed[closed.length - 1]
+            };
+        }
+
         async function collectData(isInternal = false) {
             if (currentCrypto.symbol === 'BNSOLUSDT' || currentCrypto.symbol === 'WBETHUSDT') {
                 document.getElementById('stakingWarningBox').style.display = 'block';
             }
             
-            if (!isInternal && globalCooldown > 0) { aiToast('⏳ Aguarde o tempo de recarga!'); return; }
+            if (!isInternal && globalCooldown > 0) { aiToast('⚠️ Aguarde 60s para a próxima análise'); return; }
             if (aiState.collectingData) return; aiState.collectingData = true;
             
             if (!isInternal) startGlobalCooldown();
+
+            const bundleKey = `bundle_${currentCrypto.symbol}`;
+            const cachedBundle = readSmartCache(bundleKey);
+            if (cachedBundle) {
+                aiState.structuredData = cachedBundle.structured;
+                aiState.rawDataText = cachedBundle.rawDataText;
+                const d = cachedBundle.structured;
+                document.getElementById('dex24h').textContent = d.cexVol > 0 ? fmtCompactUsd(d.cexVol) : '—';
+                document.getElementById('dex24hSub').textContent = `DEX: ${d.dexVol > 0 ? fmtCompactUsd(d.dexVol) : '—'}`;
+                document.getElementById('tvl').textContent = d.tvl > 0 ? fmtCompactUsd(d.tvl) : '—';
+                document.getElementById('stablecoins').textContent = d.stableMcap > 0 ? fmtCompactUsd(d.stableMcap) : '—';
+                document.getElementById('stablecoinFlow').innerHTML = cachedBundle.stableFlowHtml || '—';
+                document.getElementById('fees').textContent = d.fees > 0 ? fmtCompactUsd(d.fees) : '—';
+                document.getElementById('feesStatus').textContent = d.fees > 1500000 ? '🔥' : (d.fees > 0 ? '—' : '—');
+                document.getElementById('onchainSection').style.display = '';
+                document.getElementById('oi').textContent = d.oi !== null ? fmt(d.oi, 0) : '—';
+                const cvdEl = document.getElementById('cvd');
+                const cvdSubEl = document.getElementById('cvdSub');
+                if (d.cvd !== null) {
+                    cvdEl.textContent = (d.cvd >= 0 ? '+' : '') + fmt(d.cvd, 0);
+                    cvdEl.className = 'dc-value ' + (d.cvd >= 0 ? 'green' : 'red');
+                    if (cvdSubEl) cvdSubEl.textContent = `${d.cvdSource} (≈$${fmt(d.cvdUsd, 0)})`;
+                } else {
+                    cvdEl.textContent = '—'; cvdEl.className = 'dc-value';
+                    if (cvdSubEl) cvdSubEl.textContent = 'N/D';
+                }
+                document.getElementById('lsRatio').textContent = d.lsRatio !== null ? d.lsRatio.toFixed(2) : '—';
+                document.getElementById('lsSplit').textContent = d.longPct !== null ? `L: ${d.longPct}% | S: ${d.shortPct}%` : '—';
+                document.getElementById('bookBid').innerHTML = d.topBid !== null ? `<span style="color:var(--ai-green)">B: $${d.topBid}</span>` : '—';
+                document.getElementById('bookAsk').textContent = d.topAsk !== null ? `A: $${d.topAsk}` : '—';
+                document.getElementById('marketSection').style.display = '';
+                if (cachedBundle.tfRowsHtml) {
+                    document.getElementById('tfTableBody').innerHTML = cachedBundle.tfRowsHtml;
+                    document.getElementById('tfSection').style.display = '';
+                }
+                document.getElementById('rawBody').textContent = aiState.rawDataText;
+                document.getElementById('rawPanel').style.display = '';
+                setStatus('connected', `Cache (48s) · Q:${d.dataQualityScore}%`);
+                aiState.collectingData = false;
+                return;
+            }
 
             setStatus('loading', `📡 Coletando dados ${currentCrypto.name}`);
             const report = []; const ts = () => new Date().toLocaleTimeString('pt-BR');
 
             const nowDate = new Date();
             const utcDay = nowDate.getUTCDay();
+            const utcHour = nowDate.getUTCHours();
             const isWeekendUtc = (utcDay === 0 || utcDay === 6);
+            const sessionUtc = (utcHour >= 13 && utcHour <= 17) ? 'EUA/EU Overlap' : (utcHour >= 0 && utcHour < 8 ? 'Ásia' : (utcHour >= 8 && utcHour < 13 ? 'Europa' : 'EUA'));
 
             const structured = {
                 symbol: currentCrypto.symbol,
                 name: currentCrypto.name,
+                collectedAtUtc: nowDate.toISOString(),
                 cexVol: 0,
+                cexVolBase: 0,
+                priceChangePct24h: null,
+                high24h: null,
+                low24h: null,
                 dexVol: 0,
                 tvl: 0,
+                tvlChange7d: null,
                 stableMcap: 0,
                 stableChange: 0,
+                stableChange7d: null,
                 fees: 0,
+                feesChange7d: null,
                 oi: null,
+                oiUsd: null,
+                oiChangePct24h: null,
+                oiChangePct1h: null,
+                markPrice: null,
+                indexPrice: null,
+                basisPct: null,
+                fundingRate: null,
+                fundingAvg24h: null,
+                nextFundingTime: null,
                 cvd: null,
                 cvdUsd: null,
                 cvdSource: 'N/D',
+                aggMetrics: null,
+                takerBuySellRatio: null,
+                globalLsRatio: null,
+                topAccountLsRatio: null,
+                topPosLsRatio: null,
                 lsRatio: null,
                 longPct: null,
                 shortPct: null,
                 topBid: null,
                 topAsk: null,
+                spreadPct: null,
+                spotPrice: null,
+                spotVsFutBasisPct: null,
                 spotBidsVol: 0,
                 spotAsksVol: 0,
                 futBidsVol: 0,
@@ -2105,55 +2525,73 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 nearFutBidsVol: 0,
                 nearFutAsksVol: 0,
                 nearFutImb: null,
+                tightFutImb: null,
+                deepFutImb: null,
+                futBidVwap: null,
+                futAskVwap: null,
+                spotBidVwap: null,
+                spotAskVwap: null,
                 timeframes: {},
                 atr1h: null,
                 atr4h: null,
+                rvol1h: null,
+                rvol4h: null,
                 candle1h: null,
                 candle4h: null,
                 candle1d: null,
+                candleAnatomyApi: {},
                 isWeekend: isWeekendUtc,
+                sessionUtc,
+                dataQualityScore: 0,
                 missingData: []
             };
 
             report.push(`📊 --- DADOS ON-CHAIN (${currentCrypto.name}) ---`);
             let stableFlowStatus = 'N/D';
+            let stableFlowHtml = '—';
+            const slug = encodeURIComponent(currentCrypto.llama.toLowerCase().replace(/\s+/g, '-'));
 
             try {
-                const dCex = await safeFetchJson(`https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=${currentCrypto.symbol}`);
-                if (dCex && dCex.quoteVolume !== undefined) {
+                const [dCex, dSpotTicker, dDex, dChain, dLlama, dChart, dFees] = await Promise.all([
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=${currentCrypto.symbol}`, 8000, 1, `fapi_24hr_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://api.binance.com/api/v3/ticker/price?symbol=${currentCrypto.symbol}`, 8000, 1, `spot_price_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://api.llama.fi/overview/dexs/${slug}`, 8000, 1, `llama_dex_${slug}`),
+                    safeFetchJson('https://api.llama.fi/v2/chains', 8000, 1, 'llama_chains'),
+                    safeFetchJson('https://stablecoins.llama.fi/stablecoinchains', 8000, 1, 'llama_stable_chains'),
+                    safeFetchJson(`https://stablecoins.llama.fi/stablecoincharts/${encodeURIComponent(currentCrypto.llama)}`, 8000, 1, `llama_stable_chart_${currentCrypto.llama}`),
+                    safeFetchJson(`https://api.llama.fi/overview/fees/${slug}`, 8000, 1, `llama_fees_${slug}`)
+                ]);
+
+                if (dCex) {
                     const parsedCex = parseFloat(dCex.quoteVolume);
+                    const parsedBase = parseFloat(dCex.volume);
+                    const pct24 = parseFloat(dCex.priceChangePercent);
+                    const h24 = parseFloat(dCex.highPrice);
+                    const l24 = parseFloat(dCex.lowPrice);
                     if (Number.isFinite(parsedCex) && parsedCex > 0) structured.cexVol = parsedCex;
+                    if (Number.isFinite(parsedBase) && parsedBase > 0) structured.cexVolBase = parsedBase;
+                    if (Number.isFinite(pct24)) structured.priceChangePct24h = pct24;
+                    if (Number.isFinite(h24) && h24 > 0) structured.high24h = h24;
+                    if (Number.isFinite(l24) && l24 > 0) structured.low24h = l24;
                 }
-            } catch(e) {}
-
-            try {
-                const slug = encodeURIComponent(currentCrypto.llama.toLowerCase().replace(/\s+/g, '-'));
-                const dDex = await safeFetchJson(`https://api.llama.fi/overview/dexs/${slug}`);
+                if (dSpotTicker && dSpotTicker.price) {
+                    const sp = parseFloat(dSpotTicker.price);
+                    if (Number.isFinite(sp) && sp > 0) structured.spotPrice = sp;
+                }
                 if (dDex && Number.isFinite(dDex.total24h)) {
                     structured.dexVol = dDex.total24h;
                 }
-            } catch(e) {}
-
-            report.push(`Volume 24h     : CEX: ${structured.cexVol > 0 ? fmtCompactUsd(structured.cexVol) : 'N/D'} | DEX: ${structured.dexVol > 0 ? fmtCompactUsd(structured.dexVol) : 'N/D'}`);
-
-            try {
-                const dChain = await safeFetchJson('https://api.llama.fi/v2/chains');
                 if (Array.isArray(dChain)) {
                     const ch = dChain.find(c => c && typeof c === 'object' && (c.name||'').toLowerCase() === currentCrypto.llama.toLowerCase());
                     if (ch && Number.isFinite(ch.tvl)) structured.tvl = ch.tvl;
+                    if (ch && Number.isFinite(ch.change_7d)) structured.tvlChange7d = ch.change_7d;
                 }
-            } catch(e) {}
-            report.push(`TVL DeFi       : ${structured.tvl > 0 ? fmtCompactUsd(structured.tvl) : 'N/D'}`);
-
-            try {
-                const dLlama = await safeFetchJson('https://stablecoins.llama.fi/stablecoinchains');
                 if (Array.isArray(dLlama)) {
                     const cData = dLlama.find(c => c && (c.name || '').toLowerCase() === currentCrypto.llama.toLowerCase());
                     if (cData && cData.totalCirculatingUSD && Number.isFinite(cData.totalCirculatingUSD.peggedUSD)) {
                         structured.stableMcap = cData.totalCirculatingUSD.peggedUSD;
                     }
                 }
-                const dChart = await safeFetchJson(`https://stablecoins.llama.fi/stablecoincharts/${encodeURIComponent(currentCrypto.llama)}`);
                 if (Array.isArray(dChart) && dChart.length >= 2) {
                     const last = dChart[dChart.length - 1];
                     const prev = dChart[dChart.length - 2];
@@ -2161,107 +2599,195 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     const valPrev = prev && prev.totalCirculatingUSD ? (parseFloat(prev.totalCirculatingUSD.peggedUSD) || 0) : 0;
                     structured.stableChange = valLast - valPrev;
                     stableFlowStatus = `${structured.stableChange>=0?'Inflow':'Outflow'} (${structured.stableChange>=0?'+':''}${fmtCompactUsd(Math.abs(structured.stableChange))})`;
+                    if (dChart.length >= 8) {
+                        const prev7 = dChart[dChart.length - 8];
+                        const valPrev7 = prev7 && prev7.totalCirculatingUSD ? (parseFloat(prev7.totalCirculatingUSD.peggedUSD) || 0) : 0;
+                        if (valPrev7 > 0) structured.stableChange7d = ((valLast - valPrev7) / valPrev7) * 100;
+                    }
                 }
-            } catch (e) {}
-            report.push(`Stablecoins    : ${structured.stableMcap > 0 ? fmtCompactUsd(structured.stableMcap) : 'N/D'} | ${stableFlowStatus}`);
-
-            try {
-                const slug = encodeURIComponent(currentCrypto.llama.toLowerCase().replace(/\s+/g, '-'));
-                const dFees = await safeFetchJson(`https://api.llama.fi/overview/fees/${slug}`);
                 if (dFees && Number.isFinite(dFees.total24h)) {
                     structured.fees = dFees.total24h;
                 }
-            } catch (e) {}
-            report.push(`Fees de Rede   : ${structured.fees > 0 ? fmtCompactUsd(structured.fees) : 'N/D'}`);
+                if (dFees && Number.isFinite(dFees.change_7d)) {
+                    structured.feesChange7d = dFees.change_7d;
+                }
+            } catch(e) {}
+
+            report.push(`Volume 24h     : CEX: ${structured.cexVol > 0 ? fmtCompactUsd(structured.cexVol) : 'N/D'}${structured.priceChangePct24h !== null ? ` (${structured.priceChangePct24h >= 0 ? '+' : ''}${structured.priceChangePct24h.toFixed(2)}%)` : ''} | DEX: ${structured.dexVol > 0 ? fmtCompactUsd(structured.dexVol) : 'N/D'}`);
+            report.push(`TVL DeFi       : ${structured.tvl > 0 ? fmtCompactUsd(structured.tvl) : 'N/D'}${structured.tvlChange7d !== null ? ` (7d: ${structured.tvlChange7d >= 0 ? '+' : ''}${structured.tvlChange7d.toFixed(1)}%)` : ''}`);
+            report.push(`Stablecoins    : ${structured.stableMcap > 0 ? fmtCompactUsd(structured.stableMcap) : 'N/D'} | ${stableFlowStatus}${structured.stableChange7d !== null ? ` | 7d: ${structured.stableChange7d >= 0 ? '+' : ''}${structured.stableChange7d.toFixed(1)}%` : ''}`);
+            report.push(`Fees de Rede   : ${structured.fees > 0 ? fmtCompactUsd(structured.fees) : 'N/D'}${structured.feesChange7d !== null ? ` (7d: ${structured.feesChange7d >= 0 ? '+' : ''}${structured.feesChange7d.toFixed(1)}%)` : ''}`);
 
             document.getElementById('dex24h').textContent = structured.cexVol > 0 ? fmtCompactUsd(structured.cexVol) : '—'; 
             document.getElementById('dex24hSub').textContent = `DEX: ${structured.dexVol > 0 ? fmtCompactUsd(structured.dexVol) : '—'}`;
             document.getElementById('tvl').textContent = structured.tvl > 0 ? fmtCompactUsd(structured.tvl) : '—';
             document.getElementById('stablecoins').textContent = structured.stableMcap > 0 ? fmtCompactUsd(structured.stableMcap) : '—';
             if(stableFlowStatus === 'N/D') {
+                stableFlowHtml = '—';
                 document.getElementById('stablecoinFlow').textContent = '—';
             } else {
-                document.getElementById('stablecoinFlow').innerHTML = structured.stableChange >= 0 ? `<span style="color:var(--ai-green)">✅ Inflow +${fmtCompactUsd(Math.abs(structured.stableChange))}</span>` : `<span style="color:var(--ai-red)">⚠️ Outflow -${fmtCompactUsd(Math.abs(structured.stableChange))}</span>`;
+                stableFlowHtml = structured.stableChange >= 0 ? `<span style="color:var(--ai-green)">✅ Inflow +${fmtCompactUsd(Math.abs(structured.stableChange))}</span>` : `<span style="color:var(--ai-red)">⚠️ Outflow -${fmtCompactUsd(Math.abs(structured.stableChange))}</span>`;
+                document.getElementById('stablecoinFlow').innerHTML = stableFlowHtml;
             }
             document.getElementById('fees').textContent = structured.fees > 0 ? fmtCompactUsd(structured.fees) : '—'; 
             document.getElementById('feesStatus').textContent = structured.fees > 1500000 ? '🔥' : (structured.fees > 0 ? '—' : '—');
             document.getElementById('onchainSection').style.display = '';
 
             report.push(`\n📈 --- DADOS DE MERCADO (Binance ${currentCrypto.symbol} Futures) ---`);
+            let tfRowsHtml = '';
             try {
-                const [rOI, rAggTrades, rTop, rDepth, rSpotDepth, rFutDepth] = await Promise.all([
-                    safeFetchJson(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${currentCrypto.symbol}`),
-                    safeFetchJson(`https://fapi.binance.com/fapi/v1/aggTrades?symbol=${currentCrypto.symbol}&limit=1000`),
-                    safeFetchJson(`https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol=${currentCrypto.symbol}&period=5m&limit=1`),
-                    safeFetchJson(`https://fapi.binance.com/fapi/v1/depth?symbol=${currentCrypto.symbol}&limit=5`),
-                    safeFetchJson(`https://api.binance.com/api/v3/depth?symbol=${currentCrypto.symbol}&limit=50`),
-                    safeFetchJson(`https://fapi.binance.com/fapi/v1/depth?symbol=${currentCrypto.symbol}&limit=50`)
+                const [
+                    rBookTicker, rOI, rAggTrades, rDepth5, rDepth100, rSpotDepth,
+                    rPremium, rFundingHist, rTopPos, rTaker, rOiHist, rGlobalLs, rTopAcc
+                ] = await Promise.all([
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/ticker/bookTicker?symbol=${currentCrypto.symbol}`, 8000, 1, `fapi_book_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${currentCrypto.symbol}`, 8000, 1, `fapi_oi_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/aggTrades?symbol=${currentCrypto.symbol}&limit=1000`, 8000, 1, `fapi_agg_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/depth?symbol=${currentCrypto.symbol}&limit=5`, 8000, 1, `fapi_d5_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/depth?symbol=${currentCrypto.symbol}&limit=100`, 8000, 1, `fapi_d100_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://api.binance.com/api/v3/depth?symbol=${currentCrypto.symbol}&limit=100`, 8000, 1, `spot_d100_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${currentCrypto.symbol}`, 8000, 1, `fapi_prem_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/fundingRate?symbol=${currentCrypto.symbol}&limit=24`, 8000, 1, `fapi_fund_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol=${currentCrypto.symbol}&period=5m&limit=1`, 8000, 1, `fapi_toppos_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://fapi.binance.com/futures/data/takerlongshortRatio?symbol=${currentCrypto.symbol}&period=5m&limit=12`, 8000, 1, `fapi_taker_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://fapi.binance.com/futures/data/openInterestHist?symbol=${currentCrypto.symbol}&period=1h&limit=24`, 8000, 1, `fapi_oihist_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=${currentCrypto.symbol}&period=5m&limit=1`, 8000, 1, `fapi_gls_${currentCrypto.symbol}`),
+                    safeFetchJson(`https://fapi.binance.com/futures/data/topLongShortAccountRatio?symbol=${currentCrypto.symbol}&period=5m&limit=1`, 8000, 1, `fapi_topacc_${currentCrypto.symbol}`)
                 ]);
+
+                if (rPremium) {
+                    const mp = parseFloat(rPremium.markPrice);
+                    const ip = parseFloat(rPremium.indexPrice);
+                    const fr = parseFloat(rPremium.lastFundingRate);
+                    if (Number.isFinite(mp) && mp > 0) structured.markPrice = mp;
+                    if (Number.isFinite(ip) && ip > 0) structured.indexPrice = ip;
+                    if (Number.isFinite(mp) && Number.isFinite(ip) && ip > 0) structured.basisPct = ((mp - ip) / ip) * 100;
+                    if (Number.isFinite(fr)) structured.fundingRate = fr * 100;
+                    if (rPremium.nextFundingTime) structured.nextFundingTime = Number(rPremium.nextFundingTime);
+                }
+
+                if (structured.spotPrice && structured.markPrice && structured.spotPrice > 0) {
+                    structured.spotVsFutBasisPct = ((structured.markPrice - structured.spotPrice) / structured.spotPrice) * 100;
+                }
+
+                if (Array.isArray(rFundingHist) && rFundingHist.length > 0) {
+                    const rates = rFundingHist.map(x => parseFloat(x.fundingRate)).filter(Number.isFinite);
+                    if (rates.length > 0) structured.fundingAvg24h = (rates.reduce((a, b) => a + b, 0) / rates.length) * 100;
+                }
 
                 if (rOI && rOI.openInterest !== undefined) {
                     const parsedOi = parseFloat(rOI.openInterest);
-                    if (Number.isFinite(parsedOi)) structured.oi = parsedOi;
+                    if (Number.isFinite(parsedOi)) {
+                        structured.oi = parsedOi;
+                        if (structured.markPrice) structured.oiUsd = parsedOi * structured.markPrice;
+                    }
                 }
                 if (structured.oi === null) structured.missingData.push('OI');
 
-                if (Array.isArray(rAggTrades) && rAggTrades.length > 0) {
-                    let netQty = 0;
-                    let netUsd = 0;
-                    for (const tr of rAggTrades) {
-                        if (!tr) continue;
-                        const p = parseFloat(tr.p);
-                        const q = parseFloat(tr.q);
-                        if (!Number.isFinite(p) || !Number.isFinite(q)) continue;
-                        const isSellerMaker = Boolean(tr.m);
-                        const signedQty = isSellerMaker ? -q : q;
-                        netQty += signedQty;
-                        netUsd += signedQty * p;
+                if (Array.isArray(rOiHist) && rOiHist.length >= 2) {
+                    const firstOi = parseFloat(rOiHist[0].sumOpenInterestValue || rOiHist[0].sumOpenInterest);
+                    const prev1hOi = parseFloat(rOiHist[rOiHist.length - 2].sumOpenInterestValue || rOiHist[rOiHist.length - 2].sumOpenInterest);
+                    const lastOi = parseFloat(rOiHist[rOiHist.length - 1].sumOpenInterestValue || rOiHist[rOiHist.length - 1].sumOpenInterest);
+                    if (Number.isFinite(firstOi) && Number.isFinite(lastOi) && firstOi > 0) {
+                        structured.oiChangePct24h = ((lastOi - firstOi) / firstOi) * 100;
                     }
-                    structured.cvd = netQty;
-                    structured.cvdUsd = netUsd;
-                    structured.cvdSource = `aggTrades (${rAggTrades.length})`;
+                    if (Number.isFinite(prev1hOi) && Number.isFinite(lastOi) && prev1hOi > 0) {
+                        structured.oiChangePct1h = ((lastOi - prev1hOi) / prev1hOi) * 100;
+                    }
+                }
+
+                const agg = calcAggTradesMetrics(rAggTrades);
+                structured.aggMetrics = agg;
+                if (agg.tradeCount > 0) {
+                    structured.cvd = agg.netQty;
+                    structured.cvdUsd = agg.netUsd;
+                    structured.cvdSource = `aggTrades (${agg.tradeCount}, ${agg.windowSec}s)`;
                 } else {
                     structured.missingData.push('CVD');
                 }
 
-                if (Array.isArray(rTop) && rTop.length > 0) {
-                    const top0 = rTop[0];
+                if (Array.isArray(rTaker) && rTaker.length > 0) {
+                    const ratios = rTaker.map(x => parseFloat(x.buySellRatio)).filter(Number.isFinite);
+                    if (ratios.length > 0) structured.takerBuySellRatio = ratios.reduce((a, b) => a + b, 0) / ratios.length;
+                }
+
+                if (Array.isArray(rGlobalLs) && rGlobalLs.length > 0) {
+                    const gr = parseFloat(rGlobalLs[0].longShortRatio);
+                    if (Number.isFinite(gr)) structured.globalLsRatio = gr;
+                }
+
+                if (Array.isArray(rTopAcc) && rTopAcc.length > 0) {
+                    const trAcc = parseFloat(rTopAcc[0].longShortRatio);
+                    if (Number.isFinite(trAcc)) structured.topAccountLsRatio = trAcc;
+                }
+
+                if (Array.isArray(rTopPos) && rTopPos.length > 0) {
+                    const top0 = rTopPos[0];
                     const ratio = parseFloat(top0.longShortRatio);
                     const lAcc = parseFloat(top0.longAccount);
                     const sAcc = parseFloat(top0.shortAccount);
-                    if (Number.isFinite(ratio)) structured.lsRatio = ratio;
+                    if (Number.isFinite(ratio)) {
+                        structured.topPosLsRatio = ratio;
+                        structured.lsRatio = ratio;
+                    }
                     if (Number.isFinite(lAcc)) structured.longPct = parseFloat((lAcc * 100).toFixed(1));
                     if (Number.isFinite(sAcc)) structured.shortPct = parseFloat((sAcc * 100).toFixed(1));
                 }
                 if (structured.lsRatio === null) structured.missingData.push('L/S');
 
-                if (rDepth && Array.isArray(rDepth.bids) && rDepth.bids.length > 0 && Array.isArray(rDepth.asks) && rDepth.asks.length > 0) {
-                    const b0 = parseFloat(rDepth.bids[0][0]);
-                    const a0 = parseFloat(rDepth.asks[0][0]);
+                if (rBookTicker) {
+                    const b0 = parseFloat(rBookTicker.bidPrice);
+                    const a0 = parseFloat(rBookTicker.askPrice);
+                    if (Number.isFinite(b0) && Number.isFinite(a0) && b0 > 0 && a0 > 0) {
+                        structured.topBid = b0;
+                        structured.topAsk = a0;
+                        structured.spreadPct = ((a0 - b0) / ((a0 + b0) / 2)) * 100;
+                    }
+                } else if (rDepth5 && Array.isArray(rDepth5.bids) && rDepth5.bids.length > 0 && Array.isArray(rDepth5.asks) && rDepth5.asks.length > 0) {
+                    const b0 = parseFloat(rDepth5.bids[0][0]);
+                    const a0 = parseFloat(rDepth5.asks[0][0]);
                     if (Number.isFinite(b0) && Number.isFinite(a0)) {
                         structured.topBid = b0;
                         structured.topAsk = a0;
+                        structured.spreadPct = ((a0 - b0) / ((a0 + b0) / 2)) * 100;
                     }
                 }
 
                 const calcVol = (arr) => Array.isArray(arr) ? arr.reduce((sum, item) => sum + ((parseFloat(item[0]) || 0) * (parseFloat(item[1]) || 0)), 0) : 0;
                 structured.spotBidsVol = calcVol(rSpotDepth && rSpotDepth.bids);
                 structured.spotAsksVol = calcVol(rSpotDepth && rSpotDepth.asks);
-                structured.futBidsVol = calcVol(rFutDepth && rFutDepth.bids);
-                structured.futAsksVol = calcVol(rFutDepth && rFutDepth.asks);
+                structured.futBidsVol = calcVol(rDepth100 && rDepth100.bids);
+                structured.futAsksVol = calcVol(rDepth100 && rDepth100.asks);
+                const deepTot = structured.futBidsVol + structured.futAsksVol;
+                structured.deepFutImb = deepTot > 0 ? (structured.futBidsVol - structured.futAsksVol) / deepTot : null;
+
+                structured.futBidVwap = calcOrderBookVWAP(rDepth100 && rDepth100.bids, 250000);
+                structured.futAskVwap = calcOrderBookVWAP(rDepth100 && rDepth100.asks, 250000);
+                structured.spotBidVwap = calcOrderBookVWAP(rSpotDepth && rSpotDepth.bids, 250000);
+                structured.spotAskVwap = calcOrderBookVWAP(rSpotDepth && rSpotDepth.asks, 250000);
 
                 const midRef = (structured.topBid && structured.topAsk)
                     ? (structured.topBid + structured.topAsk) / 2
-                    : (parseFloat(rFutDepth && rFutDepth.bids && rFutDepth.bids[0] ? rFutDepth.bids[0][0] : 0) || 0);
-                const nearBids = calcNearBookImbalance(rFutDepth && rFutDepth.bids, midRef, 0.01);
-                const nearAsks = calcNearBookImbalance(rFutDepth && rFutDepth.asks, midRef, 0.01);
+                    : (structured.markPrice || parseFloat(rDepth100 && rDepth100.bids && rDepth100.bids[0] ? rDepth100.bids[0][0] : 0) || 0);
+
+                const tightBids = calcNearBookImbalance(rDepth100 && rDepth100.bids, midRef, 0.0025);
+                const tightAsks = calcNearBookImbalance(rDepth100 && rDepth100.asks, midRef, 0.0025);
+                const tightTot = tightBids.vol + tightAsks.vol;
+                structured.tightFutImb = tightTot > 0 ? (tightBids.vol - tightAsks.vol) / tightTot : null;
+
+                const nearBids = calcNearBookImbalance(rDepth100 && rDepth100.bids, midRef, 0.01);
+                const nearAsks = calcNearBookImbalance(rDepth100 && rDepth100.asks, midRef, 0.01);
                 structured.nearFutBidsVol = nearBids.vol;
                 structured.nearFutAsksVol = nearAsks.vol;
                 const nearTotal = nearBids.vol + nearAsks.vol;
                 structured.nearFutImb = nearTotal > 0 ? (nearBids.vol - nearAsks.vol) / nearTotal : null;
 
-                report.push(`Open Interest: ${structured.oi !== null ? fmt(structured.oi, 2) : 'N/D'} | CVD (${structured.cvdSource}): ${structured.cvd !== null ? ((structured.cvd >= 0 ? '+' : '') + fmt(structured.cvd, 2) + ' | ≈$' + fmt(structured.cvdUsd, 0)) : 'N/D'}\nTop Traders L/S Ratio: ${structured.lsRatio !== null ? structured.lsRatio.toFixed(2) : 'N/D'}\nBook Topo: Bids ${structured.topBid !== null ? structured.topBid : 'N/D'} | Asks ${structured.topAsk !== null ? structured.topAsk : 'N/D'}`);
-                report.push(`Order Book ±1%: Imbalance: ${structured.nearFutImb !== null ? ((structured.nearFutImb >= 0 ? '+' : '') + (structured.nearFutImb * 100).toFixed(1) + '%') : 'N/D'}`);
+                report.push(`Open Interest: ${structured.oi !== null ? fmt(structured.oi, 2) : 'N/D'}${structured.oiUsd ? ` (${fmtCompactUsd(structured.oiUsd)})` : ''}${structured.oiChangePct1h !== null ? ` | Δ1h: ${structured.oiChangePct1h >= 0 ? '+' : ''}${structured.oiChangePct1h.toFixed(1)}%` : ''}${structured.oiChangePct24h !== null ? ` | Δ24h: ${structured.oiChangePct24h >= 0 ? '+' : ''}${structured.oiChangePct24h.toFixed(1)}%` : ''} | CVD (${structured.cvdSource}): ${structured.cvd !== null ? ((structured.cvd >= 0 ? '+' : '') + fmt(structured.cvd, 2) + ' | ≈$' + fmt(structured.cvdUsd, 0)) : 'N/D'}`);
+                report.push(`Fluxo Agg    : Delta ${agg.deltaPct !== null ? ((agg.deltaPct >= 0 ? '+' : '') + agg.deltaPct.toFixed(1) + '%') : 'N/D'} | VWAP ${agg.vwap ? '$' + fmt(agg.vwap, 2) : 'N/D'} | Whales(${agg.whaleCount}): Buy ${fmtCompactUsd(agg.largeBuyUsd)} / Sell ${fmtCompactUsd(agg.largeSellUsd)}`);
+                report.push(`Funding: ${structured.fundingRate !== null ? `${structured.fundingRate >= 0 ? '+' : ''}${structured.fundingRate.toFixed(4)}%` : 'N/D'}${structured.fundingAvg24h !== null ? ` (Avg24h: ${structured.fundingAvg24h >= 0 ? '+' : ''}${structured.fundingAvg24h.toFixed(4)}%)` : ''} | Basis Index: ${structured.basisPct !== null ? `${structured.basisPct >= 0 ? '+' : ''}${structured.basisPct.toFixed(3)}%` : 'N/D'}${structured.spotVsFutBasisPct !== null ? ` | Spot/Fut: ${structured.spotVsFutBasisPct >= 0 ? '+' : ''}${structured.spotVsFutBasisPct.toFixed(3)}%` : ''} | Taker B/S: ${structured.takerBuySellRatio !== null ? structured.takerBuySellRatio.toFixed(2) : 'N/D'}`);
+                report.push(`L/S Pos(Top): ${structured.lsRatio !== null ? structured.lsRatio.toFixed(2) : 'N/D'} | Acc(Top): ${structured.topAccountLsRatio !== null ? structured.topAccountLsRatio.toFixed(2) : 'N/D'} | Global: ${structured.globalLsRatio !== null ? structured.globalLsRatio.toFixed(2) : 'N/D'}`);
+                report.push(`Book Topo: Bids ${structured.topBid !== null ? structured.topBid : 'N/D'} | Asks ${structured.topAsk !== null ? structured.topAsk : 'N/D'}${structured.spreadPct !== null ? ` | Spread: ${structured.spreadPct.toFixed(3)}%` : ''}`);
+                report.push(`Order Book ±0.25%: ${structured.tightFutImb !== null ? ((structured.tightFutImb >= 0 ? '+' : '') + (structured.tightFutImb * 100).toFixed(1) + '%') : 'N/D'} | ±1%: ${structured.nearFutImb !== null ? ((structured.nearFutImb >= 0 ? '+' : '') + (structured.nearFutImb * 100).toFixed(1) + '%') : 'N/D'} | Profundidade 100: ${structured.deepFutImb !== null ? ((structured.deepFutImb * 100).toFixed(1) + '%') : 'N/D'} | Sessão: ${sessionUtc}`);
                 
                 document.getElementById('oi').textContent = structured.oi !== null ? fmt(structured.oi,0) : '—';
                 const cvdEl = document.getElementById('cvd');
@@ -2284,52 +2810,82 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 report.push('\n🌐 Análise Técnica Multitimeframe:');
                 const tbody = document.getElementById('tfTableBody'); tbody.innerHTML = '';
 
-                for (const [l, tf] of [['15m','15m'],['1h','1h'],['4h','4h'],['1d','1d'],['1w','1w']]) {
-                    const k = await safeFetchJson(`https://fapi.binance.com/fapi/v1/klines?symbol=${currentCrypto.symbol}&interval=${tf}&limit=500`);
+                const tfPairs = [['15m','15m'],['1h','1h'],['4h','4h'],['1d','1d'],['1w','1w']];
+                const klineResults = await Promise.all(
+                    tfPairs.map(([, tf]) => safeFetchJson(`https://fapi.binance.com/fapi/v1/klines?symbol=${currentCrypto.symbol}&interval=${tf}&limit=500`, 8000, 1, `fapi_klines_${currentCrypto.symbol}_${tf}`))
+                );
+
+                const anatomyLines = [];
+                for (let idx = 0; idx < tfPairs.length; idx++) {
+                    const [l, tf] = tfPairs[idx];
+                    const k = klineResults[idx];
                     if (!Array.isArray(k) || k.length < 2) {
                         structured.missingData.push(`Klines ${l}`);
                         continue;
                     }
-                    const p = k.map(c => parseFloat(c[4])).filter(v => Number.isFinite(v));
-                    if (p.length === 0) continue;
+                    const metrics = calcKlineSessionMetrics(k);
+                    if (!metrics) continue;
 
-                    const rsi = calcRSI(p, 14);
-                    const bb = calcBollinger(p, 20);
-                    const pr = p[p.length-1];
-                    const ema9 = calcEMA(p,9);
-                    const ema21 = calcEMA(p,21);
-                    const ema50 = calcEMA(p,50);
-                    const ema200 = calcEMA(p,200);
-                    const atr = calcATR(k, 14);
-
-                    const lows = k.map(c => parseFloat(c[3])).filter(v => Number.isFinite(v));
-                    const highs = k.map(c => parseFloat(c[2])).filter(v => Number.isFinite(v));
-                    const recentLow = lows.length > 1 ? Math.min(...lows.slice(-20, -1)) : (lows[0] || pr);
-                    const recentHigh = highs.length > 1 ? Math.max(...highs.slice(-20, -1)) : (highs[0] || pr);
+                    const { price: pr, rsi, bb, ema9, ema21, ema50, ema200, atr, atrPct, rvol, klineDeltaPct, vwap, pocPrice, recentLow, recentHigh, ret1, ret4, ret24, rsiDivergence, anatomy, candlesCount, atual, anterior } = metrics;
 
                     structured.timeframes[tf] = {
                         price: pr, rsi, bbLow: bb[0], bbMid: bb[1], bbHigh: bb[2],
-                        ema9, ema21, ema50, ema200, atr, recentLow, recentHigh, candlesCount: p.length
+                        ema9, ema21, ema50, ema200, atr, atrPct, rvol, klineDeltaPct,
+                        vwap, pocPrice, recentLow, recentHigh, ret1, ret4, ret24, rsiDivergence, anatomy, candlesCount
                     };
-                    if (tf === '1h' && atr !== null) structured.atr1h = atr;
-                    if (tf === '4h' && atr !== null) structured.atr4h = atr;
+                    if (anatomy) structured.candleAnatomyApi[tf] = anatomy;
 
-                    const atual = k[k.length - 1];
-                    const anterior = k[k.length - 2];
+                    if (tf === '1h') {
+                        if (atr !== null) structured.atr1h = atr;
+                        if (rvol !== null) structured.rvol1h = rvol;
+                    }
+                    if (tf === '4h') {
+                        if (atr !== null) structured.atr4h = atr;
+                        if (rvol !== null) structured.rvol4h = rvol;
+                    }
+
                     const cObj = {
                         atualOpen: parseFloat(atual[1]), atualHigh: parseFloat(atual[2]), atualLow: parseFloat(atual[3]), atualClose: parseFloat(atual[4]),
                         antOpen: parseFloat(anterior[1]), antHigh: parseFloat(anterior[2]), antLow: parseFloat(anterior[3]), antClose: parseFloat(anterior[4]),
-                        recentLow, recentHigh
+                        recentLow, recentHigh, vwap, pocPrice, anatomy
                     };
                     if (tf === '1h') structured.candle1h = cObj;
                     if (tf === '4h') structured.candle4h = cObj;
                     if (tf === '1d') structured.candle1d = cObj;
 
+                    if (anatomy && anatomy.atual) {
+                        const a = anatomy.atual;
+                        const deltaTxt = a.candleDeltaPct !== null ? `${a.candleDeltaPct >= 0 ? '+' : ''}${a.candleDeltaPct.toFixed(1)}%` : 'N/D';
+                        anatomyLines.push(`${l}: ${a.pattern} (${a.direction}) | Corpo ${a.bodyPctRange.toFixed(0)}% | Pavio Sup ${a.upperWickPctRange.toFixed(0)}% | Pavio Inf ${a.lowerWickPctRange.toFixed(0)}% | Amp ${a.rangePctPrice.toFixed(2)}% | Delta ${deltaTxt}${anatomy.engolfo ? ' | Engolfo' : ''}`);
+                    }
+
                     const rsiHtml = rsi !== null
                         ? `<span class="rsi-badge ${rsi<30?'oversold':rsi>70?'overbought':'neutral'}">${rsi<30?'🟢':rsi>70?'🔴':'🟡'} ${rsi.toFixed(1)}</span>`
                         : '—';
-                    tbody.innerHTML += `<tr><td>${l}</td><td>$${fmt(pr,2)}</td><td>${rsiHtml}</td><td>$${fmt(bb[0],2)}</td><td>$${fmt(bb[1],2)}</td><td>$${fmt(bb[2],2)}</td><td>$${fmt(ema9,2)}</td><td>$${fmt(ema21,2)}</td><td>$${fmt(ema50,2)}</td><td>$${fmt(ema200,2)}</td></tr>`;
+                    tfRowsHtml += `<tr><td>${l}</td><td>$${fmt(pr,2)}</td><td>${rsiHtml}</td><td>$${fmt(bb[0],2)}</td><td>$${fmt(bb[1],2)}</td><td>$${fmt(bb[2],2)}</td><td>$${fmt(ema9,2)}</td><td>$${fmt(ema21,2)}</td><td>$${fmt(ema50,2)}</td><td>$${fmt(ema200,2)}</td></tr>`;
                 }
+                tbody.innerHTML = tfRowsHtml;
+
+                if (anatomyLines.length > 0) {
+                    report.push('\n🕯️ Anatomia dos Candles (+API):');
+                    anatomyLines.forEach(line => report.push(`- ${line}`));
+                }
+
+                // Qualidade da coleta (0-100%)
+                const checks = [
+                    structured.cexVol > 0,
+                    structured.oi !== null,
+                    structured.cvd !== null,
+                    structured.lsRatio !== null,
+                    structured.topBid !== null && structured.topAsk !== null,
+                    Boolean(structured.timeframes['15m']),
+                    Boolean(structured.timeframes['1h']),
+                    Boolean(structured.timeframes['4h']),
+                    Boolean(structured.timeframes['1d']),
+                    structured.tvl > 0 || structured.fees > 0 || structured.stableMcap > 0
+                ];
+                structured.dataQualityScore = Math.round((checks.filter(Boolean).length / checks.length) * 100);
+                report.push(`\nQualidade da Coleta: ${structured.dataQualityScore}%${structured.missingData.length > 0 ? ` | Ausentes: ${structured.missingData.join(', ')}` : ''}`);
 
                 document.getElementById('tfSection').style.display = '';
             } catch(e) { report.push(`Erro: ${e.message}`); }
@@ -2338,7 +2894,14 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             aiState.rawDataText = report.join('\n');
             document.getElementById('rawBody').textContent = aiState.rawDataText;
             document.getElementById('rawPanel').style.display = '';
-            setStatus('connected', `${ts()}`);
+            setStatus('connected', `${ts()} · Q:${structured.dataQualityScore}%`);
+
+            writeSmartCache(bundleKey, {
+                structured,
+                rawDataText: aiState.rawDataText,
+                stableFlowHtml,
+                tfRowsHtml
+            });
             
             aiState.collectingData = false;
         }
@@ -2359,14 +2922,16 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             const macroTf = isSwing ? tf1d : tf4h;
             const execTf = isSwing ? tf1h : tf15m;
 
-            const preco = baseTf.price || tf1h.price || tf4h.price || tf15m.price || d.topBid || 0;
+            const preco = baseTf.price || tf1h.price || tf4h.price || tf15m.price || d.markPrice || d.topBid || 0;
             const decPreco = (preco > 0 && preco < 1.0) ? 4 : 2;
             const fmtP = (val) => (typeof val === 'number' && Number.isFinite(val)) ? fmtUsdDot(val, decPreco) : 'N/A';
+            const fmtPctSigned = (val, dec = 2) => (typeof val === 'number' && Number.isFinite(val)) ? `${val >= 0 ? '+' : ''}${val.toFixed(dec)}%` : 'N/A';
 
             const hasRsiBase = typeof baseTf.rsi === 'number' && Number.isFinite(baseTf.rsi);
             const rsiBase = hasRsiBase ? baseTf.rsi : null;
             const hasRsiMacro = typeof macroTf.rsi === 'number' && Number.isFinite(macroTf.rsi);
             const rsiMacro = hasRsiMacro ? macroTf.rsi : null;
+            const hasRsiExec = typeof execTf.rsi === 'number' && Number.isFinite(execTf.rsi);
             const hasRsi1h = typeof tf1h.rsi === 'number' && Number.isFinite(tf1h.rsi);
             const hasRsi1d = typeof tf1d.rsi === 'number' && Number.isFinite(tf1d.rsi);
 
@@ -2387,82 +2952,168 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 else if (preco > 0) { atrBase = preco * 0.015; atrOrigem = '1.5% ref'; }
             }
 
-            // [Ag1 - 👽 Técnico EMAs]
-            let ag1 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (EMAs)' };
+            // [Ag1 - 👽 Técnico EMAs] — precisão multitimeframe em EMAs (9, 21, 50, 200) + inclinação/distância
+            let ag1 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado' };
             const hasAnyEma = [ema9, ema21, ema50, ema200, macroTf.ema21, macroTf.ema50, macroTf.ema200].some(v => typeof v === 'number' && Number.isFinite(v) && v > 0);
             if (preco > 0 && hasAnyEma) {
                 const stackedBull = (ema9 && ema21 && ema50 && preco > ema9 && ema9 > ema21 && ema21 > ema50);
                 const stackedBear = (ema9 && ema21 && ema50 && preco < ema9 && ema9 < ema21 && ema21 < ema50);
                 const above200 = (ema200 && ema200 > 0) ? preco >= ema200 : null;
+                const distEma21Pct = (ema21 && ema21 > 0) ? ((preco - ema21) / ema21) * 100 : null;
+                const distEma200Pct = (ema200 && ema200 > 0) ? ((preco - ema200) / ema200) * 100 : null;
                 const refMacroAbove200 = (macroTf.price && macroTf.ema200 && macroTf.ema200 > 0) ? (macroTf.price >= macroTf.ema200 ? 1 : -1) : 0;
+                const refMacroStackedBull = (macroTf.ema9 && macroTf.ema21 && macroTf.ema50 && macroTf.ema9 > macroTf.ema21 && macroTf.ema21 > macroTf.ema50);
+                const refMacroStackedBear = (macroTf.ema9 && macroTf.ema21 && macroTf.ema50 && macroTf.ema9 < macroTf.ema21 && macroTf.ema21 < macroTf.ema50);
                 const refWeeklyAbove200 = (isSwing && tf1w.price && tf1w.ema200 && tf1w.ema200 > 0) ? (tf1w.price >= tf1w.ema200 ? 1 : -1) : 0;
 
+                const tfTag = isSwing ? '4H' : '1H';
+                const macroTag = isSwing ? '1D' : '4H';
+                const alinhamentoMacro = refMacroStackedBull ? `alinhada alta (${macroTag})` : (refMacroStackedBear ? `alinhada queda (${macroTag})` : `mista/transição (${macroTag})`);
+                const detalheEmas = `EMA9 ${fmtP(ema9)} | EMA21 ${fmtP(ema21)} (${fmtPctSigned(distEma21Pct)}) | EMA50 ${fmtP(ema50)} | EMA200 ${fmtP(ema200)} (${fmtPctSigned(distEma200Pct)})`;
+
                 if (stackedBull) {
-                    let c = 0.76 + (above200 === true ? 0.08 : (above200 === false ? -0.08 : 0)) + (refMacroAbove200 === 1 ? 0.05 : (refMacroAbove200 === -1 ? -0.08 : 0)) + (refWeeklyAbove200 === 1 ? 0.03 : 0);
-                    ag1 = { valid: true, dir: 1, conv: Math.max(0.45, Math.min(0.95, c)), resumo: `EMA9>21>50 (${isSwing ? '4H' : '1H'}); EMA200 ${above200 === true ? '>=' : '<'} price.` };
+                    let c = 0.76 + (above200 === true ? 0.08 : (above200 === false ? -0.08 : 0)) + (refMacroAbove200 === 1 ? 0.05 : (refMacroAbove200 === -1 ? -0.08 : 0)) + (refWeeklyAbove200 === 1 ? 0.03 : 0) + (refMacroStackedBull ? 0.03 : 0);
+                    ag1 = {
+                        valid: true,
+                        dir: 1,
+                        conv: Math.max(0.45, Math.min(0.96, c)),
+                        resumo: `EMA9>21>50 (${tfTag}); EMA200 ${above200 === true ? '>=' : '<'} dyn ref. | Estrutura: hierarquia altista confirmada, ${alinhamentoMacro}; ${detalheEmas}.`
+                    };
                 } else if (stackedBear) {
-                    let c = 0.76 + (above200 === false ? 0.08 : (above200 === true ? -0.08 : 0)) + (refMacroAbove200 === -1 ? 0.05 : (refMacroAbove200 === 1 ? -0.08 : 0)) + (refWeeklyAbove200 === -1 ? 0.03 : 0);
-                    ag1 = { valid: true, dir: -1, conv: Math.max(0.45, Math.min(0.95, c)), resumo: `EMA9<21<50 (${isSwing ? '4H' : '1H'}); EMA200 ${above200 === false ? '<' : '>='} price.` };
+                    let c = 0.76 + (above200 === false ? 0.08 : (above200 === true ? -0.08 : 0)) + (refMacroAbove200 === -1 ? 0.05 : (refMacroAbove200 === 1 ? -0.08 : 0)) + (refWeeklyAbove200 === -1 ? 0.03 : 0) + (refMacroStackedBear ? 0.03 : 0);
+                    ag1 = {
+                        valid: true,
+                        dir: -1,
+                        conv: Math.max(0.45, Math.min(0.96, c)),
+                        resumo: `EMA9<21<50 (${tfTag}); EMA200 ${above200 === false ? '<' : '>='} dyn ref. | Estrutura: hierarquia baixista confirmada, ${alinhamentoMacro}; ${detalheEmas}.`
+                    };
                 } else {
                     const spreadDir = (ema9 && ema21) ? (ema9 > ema21 ? 1 : (ema9 < ema21 ? -1 : 0)) : (above200 !== null ? (above200 ? 1 : -1) : 0);
-                    ag1 = { valid: true, dir: spreadDir, conv: 0.48, resumo: `EMAs 9/21/50/200 mixed (${isSwing ? '4H' : '1H'}); dyn ref ${fmtP(ema21 || ema50 || ema200)}.` };
+                    const vwapRef = typeof baseTf.vwap === 'number' ? ` | VWAP ${fmtP(baseTf.vwap)}` : '';
+                    ag1 = {
+                        valid: true,
+                        dir: spreadDir,
+                        conv: 0.48,
+                        resumo: `EMAs 9/21/50/200 mistas (${tfTag}); ref dinâmica ${fmtP(ema21 || ema50 || ema200)}. | Diagnóstico: compressão/cruzamento em andamento, ${alinhamentoMacro}; ${detalheEmas}${vwapRef}.`
+                    };
                 }
             }
 
-            // [Ag2 - 🐸 Price Action]
-            let ag2 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (Candle)' };
+            // [Ag2 - 🐸 Price Action] — anatomia de candles (+API), pavios, engolfo, BB position, VWAP/POC e amplitude
+            let ag2 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado' };
             const candleRef = isSwing ? d.candle4h : d.candle1h;
-            if (candleRef && preco > 0) {
-                const c = candleRef;
-                const corpo = c.atualClose - c.atualOpen;
-                const range = Math.max(1e-9, c.atualHigh - c.atualLow);
-                const pavioSup = Math.max(0, c.atualHigh - Math.max(c.atualOpen, c.atualClose));
-                const pavioInf = Math.max(0, Math.min(c.atualOpen, c.atualClose) - c.atualLow);
-                const razaoCorpo = Math.min(1, Math.abs(corpo) / range);
-                const antDir = c.antClose > c.antOpen ? 1 : (c.antClose < c.antOpen ? -1 : 0);
-                const engolfo = (corpo > 0 && antDir < 0 && c.atualClose >= c.antOpen && c.atualOpen <= c.antClose) || (corpo < 0 && antDir > 0 && c.atualClose <= c.antOpen && c.atualOpen >= c.antClose);
-                const supEst = Number.isFinite(c.recentLow) ? c.recentLow : c.atualLow;
-                const resEst = Number.isFinite(c.recentHigh) ? c.recentHigh : c.atualHigh;
+            const anatomyMap = d.candleAnatomyApi || {};
+            const anatBase = (baseTf && baseTf.anatomy) ? baseTf.anatomy : (isSwing ? anatomyMap['4h'] : anatomyMap['1h']);
+            const anatExec = (execTf && execTf.anatomy) ? execTf.anatomy : (isSwing ? anatomyMap['1h'] : anatomyMap['15m']);
+            const anatMacro = (macroTf && macroTf.anatomy) ? macroTf.anatomy : (isSwing ? anatomyMap['1d'] : anatomyMap['4h']);
+
+            if ((candleRef || anatBase) && preco > 0) {
+                const c = candleRef || {};
+                const aAtual = anatBase && anatBase.atual ? anatBase.atual : null;
+                const corpo = aAtual ? aAtual.body : ((c.atualClose || 0) - (c.atualOpen || 0));
+                const range = aAtual ? aAtual.range : Math.max(1e-9, (c.atualHigh || preco) - (c.atualLow || preco));
+                const pavioSup = aAtual ? aAtual.upperWick : Math.max(0, (c.atualHigh || preco) - Math.max(c.atualOpen || preco, c.atualClose || preco));
+                const pavioInf = aAtual ? aAtual.lowerWick : Math.max(0, Math.min(c.atualOpen || preco, c.atualClose || preco) - (c.atualLow || preco));
+                const razaoCorpo = aAtual ? Math.min(1, aAtual.bodyPctRange / 100) : Math.min(1, Math.abs(corpo) / range);
+                const pavioSupPct = aAtual ? aAtual.upperWickPctRange : (pavioSup / range) * 100;
+                const pavioInfPct = aAtual ? aAtual.lowerWickPctRange : (pavioInf / range) * 100;
+                const rangePct = aAtual ? aAtual.rangePctPrice : (range / preco) * 100;
+                const engolfo = anatBase ? Boolean(anatBase.engolfo) : false;
+                const patternBase = aAtual ? aAtual.pattern : 'Candle';
+                const supEst = Number.isFinite(c.recentLow) ? c.recentLow : (aAtual ? aAtual.low : preco);
+                const resEst = Number.isFinite(c.recentHigh) ? c.recentHigh : (aAtual ? aAtual.high : preco);
                 const tfTag = isSwing ? '4H' : '1H';
+                const bbSpan = (typeof baseTf.bbHigh === 'number' && typeof baseTf.bbLow === 'number' && baseTf.bbHigh > baseTf.bbLow) ? (baseTf.bbHigh - baseTf.bbLow) : null;
+                const bbPosPct = bbSpan ? (((preco - baseTf.bbLow) / bbSpan) * 100) : null;
+                const pocTxt = typeof baseTf.pocPrice === 'number' ? `POC ${fmtP(baseTf.pocPrice)}` : 'POC N/A';
+                const vwapTxt = typeof baseTf.vwap === 'number' ? `VWAP ${fmtP(baseTf.vwap)}` : 'VWAP N/A';
+                const bbTxt = bbPosPct !== null ? `BB pos ${bbPosPct.toFixed(0)}%` : 'BB N/A';
+                const retTxt = `ret 1v/4v/24v ${fmtPctSigned(baseTf.ret1, 2)}/${fmtPctSigned(baseTf.ret4, 2)}/${fmtPctSigned(baseTf.ret24, 2)}`;
+
+                const scoreBase = anatBase ? anatBase.scoreDir : 0;
+                const scoreExec = anatExec ? anatExec.scoreDir : 0;
+                const scoreMacro = anatMacro ? anatMacro.scoreDir : 0;
+                const scoreCombinado = (scoreBase * 0.55) + (scoreExec * 0.25) + (scoreMacro * 0.20);
+                const mtfAnatTxt = `Anat+API [${isSwing ? '1H' : '15m'}:${anatExec && anatExec.atual ? anatExec.atual.pattern : 'N/A'} | ${tfTag}:${patternBase} | ${isSwing ? '1D' : '4H'}:${anatMacro && anatMacro.atual ? anatMacro.atual.pattern : 'N/A'}]`;
 
                 if (corpo > 0 && razaoCorpo >= 0.45) {
-                    const conv = Math.max(0.50, Math.min(0.92, 0.58 + razaoCorpo * 0.25 + (engolfo ? 0.08 : 0) - (pavioSup > Math.abs(corpo) ? 0.07 : 0)));
-                    ag2 = { valid: true, dir: 1, conv, resumo: `${tfTag} bullish body ${(razaoCorpo*100).toFixed(0)}%${engolfo ? ', engulf' : ''}; range ${fmtP(supEst)}–${fmtP(resEst)}.` };
+                    const alinhExtra = (scoreExec > 0.15 ? 0.04 : 0) + (scoreMacro > 0.15 ? 0.04 : 0);
+                    const conv = Math.max(0.50, Math.min(0.95, 0.58 + razaoCorpo * 0.25 + (engolfo ? 0.08 : 0) + alinhExtra - (pavioSup > Math.abs(corpo) ? 0.07 : 0)));
+                    ag2 = {
+                        valid: true,
+                        dir: 1,
+                        conv,
+                        resumo: `${tfTag} ${patternBase} corpo comprador ${(razaoCorpo*100).toFixed(0)}%${engolfo ? ', engolfo' : ''}; faixa ${fmtP(supEst)}–${fmtP(resEst)}. | Anatomia: amp ${rangePct.toFixed(2)}%, rejeição inf ${pavioInfPct.toFixed(0)}% vs sup ${pavioSupPct.toFixed(0)}%, ${bbTxt}, ${pocTxt}, ${vwapTxt} (${retTxt}), ${mtfAnatTxt}.`
+                    };
                 } else if (corpo < 0 && razaoCorpo >= 0.45) {
-                    const conv = Math.max(0.50, Math.min(0.92, 0.58 + razaoCorpo * 0.25 + (engolfo ? 0.08 : 0) - (pavioInf > Math.abs(corpo) ? 0.07 : 0)));
-                    ag2 = { valid: true, dir: -1, conv, resumo: `${tfTag} bearish body ${(razaoCorpo*100).toFixed(0)}%${engolfo ? ', engulf' : ''}; range ${fmtP(supEst)}–${fmtP(resEst)}.` };
+                    const alinhExtra = (scoreExec < -0.15 ? 0.04 : 0) + (scoreMacro < -0.15 ? 0.04 : 0);
+                    const conv = Math.max(0.50, Math.min(0.95, 0.58 + razaoCorpo * 0.25 + (engolfo ? 0.08 : 0) + alinhExtra - (pavioInf > Math.abs(corpo) ? 0.07 : 0)));
+                    ag2 = {
+                        valid: true,
+                        dir: -1,
+                        conv,
+                        resumo: `${tfTag} ${patternBase} corpo vendedor ${(razaoCorpo*100).toFixed(0)}%${engolfo ? ', engolfo' : ''}; faixa ${fmtP(supEst)}–${fmtP(resEst)}. | Anatomia: amp ${rangePct.toFixed(2)}%, rejeição sup ${pavioSupPct.toFixed(0)}% vs inf ${pavioInfPct.toFixed(0)}%, ${bbTxt}, ${pocTxt}, ${vwapTxt} (${retTxt}), ${mtfAnatTxt}.`
+                    };
                 } else {
-                    const wickDir = pavioInf > pavioSup * 1.35 ? 1 : (pavioSup > pavioInf * 1.35 ? -1 : 0);
-                    ag2 = { valid: true, dir: wickDir, conv: wickDir !== 0 ? 0.52 : 0.45, resumo: `${tfTag} narrow body (${(razaoCorpo*100).toFixed(0)}%); ${fmtP(supEst)}–${fmtP(resEst)}.` };
+                    const wickDir = scoreCombinado >= 0.12 ? 1 : (scoreCombinado <= -0.12 ? -1 : (pavioInf > pavioSup * 1.35 ? 1 : (pavioSup > pavioInf * 1.35 ? -1 : 0)));
+                    const convInd = wickDir !== 0 ? Math.min(0.65, 0.52 + Math.min(0.12, Math.abs(scoreCombinado) * 0.35)) : 0.45;
+                    ag2 = {
+                        valid: true,
+                        dir: wickDir,
+                        conv: convInd,
+                        resumo: `${tfTag} ${patternBase} corpo estreito (${(razaoCorpo*100).toFixed(0)}%); pavios/faixa ${fmtP(supEst)}–${fmtP(resEst)}. | Anatomia: absorção/indecisão (amp ${rangePct.toFixed(2)}%, sup ${pavioSupPct.toFixed(0)}%/inf ${pavioInfPct.toFixed(0)}%), ${bbTxt}, ${pocTxt}, ${vwapTxt} (${retTxt}), ${mtfAnatTxt}.`
+                    };
                 }
             }
 
-            // [Ag3 - 👾 Volume/VSA]
-            let ag3 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (Vol/OI/CVD)' };
-            const hasFlowMetric = (d.cvd !== null) || (d.cexVol > 0) || (d.dexVol > 0) || (d.oi !== null) || (d.nearFutImb !== null);
+            // [Ag3 - 👾 Volume/VSA] — CEX/DEX, TVL/Stables/Fees, CVD, Whales, OI Δ1h/Δ24h, Taker, Book ±0.25%/±1%/100 e VWAPs de livro
+            let ag3 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado' };
+            const hasFlowMetric = (d.cvd !== null) || (d.cexVol > 0) || (d.dexVol > 0) || (d.oi !== null) || (d.nearFutImb !== null) || (d.takerBuySellRatio !== null);
             if (hasFlowMetric) {
                 const imb = d.nearFutImb;
                 const hasCvd = d.cvd !== null;
+                const rvolRef = isSwing ? d.rvol4h : d.rvol1h;
+                const agg = d.aggMetrics || {};
                 let dir3 = 0;
                 let conv3 = 0.48;
                 if (hasCvd && Math.abs(d.cvd) > 0) {
                     dir3 = d.cvd > 0 ? 1 : -1;
                     conv3 = isSwing ? 0.56 : 0.62;
-                    if (imb !== null && ((dir3 > 0 && imb > 0.05) || (dir3 < 0 && imb < -0.05))) conv3 = Math.min(0.92, conv3 + Math.min(0.22, Math.abs(imb) * (isSwing ? 0.35 : 0.5)));
+                    if (imb !== null && ((dir3 > 0 && imb > 0.05) || (dir3 < 0 && imb < -0.05))) conv3 = Math.min(0.92, conv3 + Math.min(0.18, Math.abs(imb) * (isSwing ? 0.35 : 0.5)));
                     else if (imb !== null && ((dir3 > 0 && imb < -0.15) || (dir3 < 0 && imb > 0.15))) conv3 = Math.max(0.42, conv3 - 0.12);
+                    if (d.takerBuySellRatio !== null) {
+                        if ((dir3 > 0 && d.takerBuySellRatio > 1.05) || (dir3 < 0 && d.takerBuySellRatio < 0.95)) conv3 = Math.min(0.94, conv3 + 0.05);
+                    }
+                    if (typeof rvolRef === 'number' && rvolRef >= 1.3) conv3 = Math.min(0.95, conv3 + 0.04);
                 } else if (imb !== null && Math.abs(imb) > 0.08) {
                     dir3 = imb > 0 ? 1 : -1;
                     conv3 = 0.55;
                 }
-                const vol24hStr = d.cexVol > 0 ? fmtCompactUsd(d.cexVol) : (d.dexVol > 0 ? fmtCompactUsd(d.dexVol) : 'N/A');
-                const cvdStr = hasCvd ? `${d.cvd >= 0 ? '+' : ''}${fmt(d.cvd, 0)}` : 'N/A';
-                const oiStr = d.oi !== null ? fmt(d.oi, 0) : 'N/A';
-                const imbStr = imb !== null ? `${imb >= 0 ? '+' : ''}${(imb * 100).toFixed(1)}%` : 'N/A';
-                ag3 = { valid: true, dir: dir3, conv: conv3, resumo: `CVD ${cvdStr}, OI ${oiStr}, Vol ${vol24hStr}, Book ±1% ${imbStr}.` };
+                const vol24hStr = d.cexVol > 0 ? fmtCompactUsd(d.cexVol) : (d.dexVol > 0 ? fmtCompactUsd(d.dexVol) : 'N/D');
+                const dexStr = d.dexVol > 0 ? fmtCompactUsd(d.dexVol) : 'N/D';
+                const cvdStr = hasCvd ? `${d.cvd >= 0 ? '+' : ''}${fmt(d.cvd, 0)}` : 'N/D';
+                const oiDeltaStr = d.oiChangePct24h !== null ? ` (Δ24h ${d.oiChangePct24h >= 0 ? '+' : ''}${d.oiChangePct24h.toFixed(1)}%)` : ' (Delta OI: N/D)';
+                const oi1hStr = d.oiChangePct1h !== null ? `Δ1h ${fmtPctSigned(d.oiChangePct1h, 1)}` : 'Δ1h N/D';
+                const takerStr = d.takerBuySellRatio !== null ? `Taker ${d.takerBuySellRatio.toFixed(2)}` : 'Taker N/D';
+                const imbStr = imb !== null ? `${imb >= 0 ? '+' : ''}${(imb * 100).toFixed(1)}%` : 'N/D';
+                const tightStr = d.tightFutImb !== null ? `${fmtPctSigned(d.tightFutImb * 100, 1)}` : 'N/D';
+                const deepStr = d.deepFutImb !== null ? `${fmtPctSigned(d.deepFutImb * 100, 1)}` : 'N/D';
+                const rvolStr = typeof rvolRef === 'number' ? `${rvolRef.toFixed(2)}x` : 'N/D';
+                const deltaAggStr = typeof agg.deltaPct === 'number' ? `DeltaAgg ${fmtPctSigned(agg.deltaPct, 1)}` : 'DeltaAgg N/D';
+                const whalesStr = (agg.whaleCount && agg.whaleCount > 0) ? `Whales(${agg.whaleCount}) B:${fmtCompactUsd(agg.largeBuyUsd)}/S:${fmtCompactUsd(agg.largeSellUsd)}` : 'Whales N/D';
+                const onchainStr = `DEX ${dexStr}, TVL ${d.tvl > 0 ? fmtCompactUsd(d.tvl) : 'N/D'}${d.tvlChange7d !== null ? `(${fmtPctSigned(d.tvlChange7d, 1)})` : ''}, Stables ${d.stableMcap > 0 ? fmtCompactUsd(d.stableMcap) : 'N/D'}${d.stableChange !== 0 ? `(${d.stableChange >= 0 ? '+' : ''}${fmtCompactUsd(Math.abs(d.stableChange))})` : ''}, Fees ${d.fees > 0 ? fmtCompactUsd(d.fees) : 'N/D'}`;
+                const bookVwapStr = (d.futBidVwap && d.futAskVwap) ? `BookVWAP ${fmtP(d.futBidVwap)}/${fmtP(d.futAskVwap)}` : 'BookVWAP N/A';
+
+                ag3 = {
+                    valid: true,
+                    dir: dir3,
+                    conv: conv3,
+                    resumo: `CVD ${cvdStr}, OI${oiDeltaStr}, Vol ${vol24hStr}, ${takerStr}, Book ±1% ${imbStr}. | Fluxo Forense: ${oi1hStr}, RVOL ${rvolStr}, ${deltaAggStr}, ${whalesStr}, Book ±0.25% ${tightStr}/D100 ${deepStr}, ${bookVwapStr}; On-Chain: ${onchainStr}.`
+                };
             }
 
-            // [Ag4 - 🤖 Momentum/RSI]
-            let ag4 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (RSI)' };
+            // [Ag4 - 🤖 Momentum/RSI] — RSI multitimeframe (15m, 1h, 4h, 1d), divergências, ATR%, delta de candle e anatomia (+API)
+            let ag4 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado' };
             const rsiVals = [execTf.rsi, baseTf.rsi, macroTf.rsi, tf1d.rsi].filter(v => typeof v === 'number' && Number.isFinite(v));
             if (hasRsiBase || rsiVals.length > 0) {
                 const refRsi = hasRsiBase ? rsiBase : rsiVals[0];
@@ -2475,7 +3126,25 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     if ((dir4 > 0 && rsiMacro >= 52) || (dir4 < 0 && rsiMacro <= 48)) conv4 = Math.min(0.90, conv4 + 0.06);
                     else if ((dir4 > 0 && rsiMacro < 45) || (dir4 < 0 && rsiMacro > 55)) conv4 = Math.max(0.42, conv4 - 0.08);
                 }
-                ag4 = { valid: true, dir: dir4, conv: conv4, resumo: `RSI ${hasRsiBase ? rsiBase.toFixed(1) : 'N/A'}/${hasRsiMacro ? rsiMacro.toFixed(1) : 'N/A'}; dir ${dir4 > 0 ? '+1' : (dir4 < 0 ? '-1' : '0')}.` };
+                const anatBaseMom = (baseTf && baseTf.anatomy && baseTf.anatomy.atual) ? baseTf.anatomy.atual : null;
+                const anatDelta = anatBaseMom && typeof anatBaseMom.candleDeltaPct === 'number' ? anatBaseMom.candleDeltaPct : baseTf.klineDeltaPct;
+                if (dir4 !== 0 && typeof anatDelta === 'number') {
+                    if ((dir4 > 0 && anatDelta > 8) || (dir4 < 0 && anatDelta < -8)) conv4 = Math.min(0.93, conv4 + 0.03);
+                    else if ((dir4 > 0 && anatDelta < -15) || (dir4 < 0 && anatDelta > 15)) conv4 = Math.max(0.42, conv4 - 0.04);
+                }
+                const deltaStr = typeof anatDelta === 'number' ? `delta ${anatDelta >= 0 ? '+' : ''}${anatDelta.toFixed(1)}%` : 'impulso neutro';
+                const mtfRsiStr = `15m:${hasRsiExec && !isSwing ? execTf.rsi.toFixed(1) : (typeof tf15m.rsi === 'number' ? tf15m.rsi.toFixed(1) : 'N/A')} | 1H:${hasRsi1h ? tf1h.rsi.toFixed(1) : 'N/A'} | 4H:${typeof tf4h.rsi === 'number' ? tf4h.rsi.toFixed(1) : 'N/A'} | 1D:${hasRsi1d ? tf1d.rsi.toFixed(1) : 'N/A'}`;
+                const divStr = baseTf.rsiDivergence && baseTf.rsiDivergence !== 'Nenhuma' ? baseTf.rsiDivergence : (macroTf.rsiDivergence && macroTf.rsiDivergence !== 'Nenhuma' ? `Macro ${macroTf.rsiDivergence}` : 'sem divergência');
+                const atrPctStr = typeof baseTf.atrPct === 'number' ? `ATR% ${baseTf.atrPct.toFixed(2)}%` : 'ATR% N/A';
+                const regimeRsi = refRsi > 70 ? 'sobrecompra/exaustão' : (refRsi < 30 ? 'sobrevenda/reversão' : (refRsi >= 55 ? 'impulso comprador' : (refRsi <= 45 ? 'pressão vendedora' : 'faixa neutra')));
+                const anatMomStr = anatBaseMom ? `Anat+API ${anatBaseMom.pattern} (corpo ${anatBaseMom.bodyPctRange.toFixed(0)}%, sup ${anatBaseMom.upperWickPctRange.toFixed(0)}%/inf ${anatBaseMom.lowerWickPctRange.toFixed(0)}%)` : 'Anat+API N/A';
+
+                ag4 = {
+                    valid: true,
+                    dir: dir4,
+                    conv: conv4,
+                    resumo: `RSI ${hasRsiBase ? rsiBase.toFixed(1) : 'N/A'}/${hasRsiMacro ? rsiMacro.toFixed(1) : 'N/A'}; ${deltaStr}. | Momentum MTF: [${mtfRsiStr}], regime ${regimeRsi}, ${divStr}, ${atrPctStr}, ${anatMomStr}.`
+                };
             }
 
             // Contagem prévia para critério objetivo de Veto do Ag5 (>= 2 de 3 gatilhos)
@@ -2484,17 +3153,19 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             const ifcPre = validosPre.length > 0 ? (validosPre.reduce((acc, a) => acc + (a.dir * a.conv), 0) / validosPre.length) : 0;
 
             const ls = (d.lsRatio !== null && Number.isFinite(d.lsRatio)) ? d.lsRatio : null;
+            const oiFallingHard = (d.oiChangePct24h !== null && d.oiChangePct24h <= -5.0);
+            const cvdOpposesIfc = (d.cvd !== null && Math.abs(ifcPre) >= 0.20 && ((ifcPre > 0 && d.cvd < 0) || (ifcPre < 0 && d.cvd > 0)));
             const g1_lsExtremoContraIfc = (ls !== null) && ((ls >= 2.30 && ifcPre <= 0) || (ls <= 0.40 && ifcPre >= 0));
             const lsExtremoDivCrit = (ls !== null && (ls >= 2.0 || ls <= 0.50));
-            const g2_divCritica = (lsExtremoDivCrit && Math.abs(ifcPre) >= 0.15);
+            const g2_divCritica = (lsExtremoDivCrit && Math.abs(ifcPre) >= 0.15) || (oiFallingHard && cvdOpposesIfc);
             const g3_liqImbalance = (d.nearFutImb !== null) && ((ifcPre > 0 && d.nearFutImb <= -0.15) || (ifcPre < 0 && d.nearFutImb >= 0.15));
             const gatilhosVeto = [g1_lsExtremoContraIfc, g2_divCritica, g3_liqImbalance].filter(Boolean).length;
             const veto = gatilhosVeto >= 2;
 
-            // [Ag5 - 👹 Teoria dos Jogos/Veto]
-            let ag5 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado (L/S)' };
+            // [Ag5 - 👹 Teoria dos Jogos/Veto] — L/S pos/acc/global, funding vs avg24h, basis index/spot-fut, spread e regime temporal
+            let ag5 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado' };
             if (ls !== null || typeof d.isWeekend === 'boolean') {
-                const fdsLabel = d.isWeekend ? 'fim de semana (liquidez reduzida)' : 'dia útil';
+                const fdsLabel = d.isWeekend ? `fim de semana (${d.sessionUtc})` : d.sessionUtc;
                 let dir5 = 0;
                 let conv5 = d.isWeekend ? (isSwing ? 0.46 : 0.52) : 0.46;
                 if (ls !== null) {
@@ -2502,7 +3173,20 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     else if (ls >= 2.0) { dir5 = -1; conv5 = 0.66; }
                     else if (ls <= 0.55) { dir5 = 1; conv5 = 0.66; }
                 }
-                ag5 = { valid: true, dir: dir5, conv: conv5, resumo: `L/S ${ls !== null ? ls.toFixed(2) : 'N/A'} (${fdsLabel}); veto=${veto ? 'Ativado' : 'Desativado'} (${gatilhosVeto}/3).` };
+                const fundStr = d.fundingRate !== null ? ` | Fund ${d.fundingRate >= 0 ? '+' : ''}${d.fundingRate.toFixed(3)}%` : '';
+                const fundAvgStr = d.fundingAvg24h !== null ? ` (avg24h ${fmtPctSigned(d.fundingAvg24h, 3)})` : '';
+                const basisStr = d.basisPct !== null ? `BasisIdx ${fmtPctSigned(d.basisPct, 3)}` : 'BasisIdx N/A';
+                const spotBasisStr = d.spotVsFutBasisPct !== null ? `Spot/Fut ${fmtPctSigned(d.spotVsFutBasisPct, 3)}` : 'Spot/Fut N/A';
+                const lsMultiStr = `TopAcc ${d.topAccountLsRatio !== null ? d.topAccountLsRatio.toFixed(2) : 'N/A'} | Global ${d.globalLsRatio !== null ? d.globalLsRatio.toFixed(2) : 'N/A'}`;
+                const spreadStr = d.spreadPct !== null ? `Spread ${d.spreadPct.toFixed(3)}%` : 'Spread N/A';
+                const gStatus = `G1(L/S vs IFC):${g1_lsExtremoContraIfc ? 'SIM' : 'NÃO'}, G2(DivCrit):${g2_divCritica ? 'SIM' : 'NÃO'}, G3(BookImb):${g3_liqImbalance ? 'SIM' : 'NÃO'}`;
+
+                ag5 = {
+                    valid: true,
+                    dir: dir5,
+                    conv: conv5,
+                    resumo: `L/S ${ls !== null ? ls.toFixed(2) : 'N/A'}${fundStr} (${fdsLabel}); veto=${veto ? 'Ativado' : 'Desativado'} (${gatilhosVeto}/3). | Microestrutura: ${fundAvgStr}, ${basisStr}, ${spotBasisStr}, ${lsMultiStr}, ${spreadStr}; Gatilhos [${gStatus}].`
+                };
             }
 
             // Precisão interna completa (sem arredondar etapas intermediárias)
@@ -2607,10 +3291,12 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             const lsStr = ls !== null ? ls.toFixed(2) : 'N/A';
             const ifcStr = (ifc >= 0 ? '+' : '') + ifc.toFixed(2);
             const sumVStr = (somaVetores >= 0 ? '+' : '') + somaVetores.toFixed(2);
+            const qualStr = typeof d.dataQualityScore === 'number' ? `${d.dataQualityScore}%` : 'N/A';
+            const pocRefStr = typeof baseTf.pocPrice === 'number' ? ` | POC ref ${fmtP(baseTf.pocPrice)}` : '';
 
             return `**[${d.name}] | ${agoraUtc}**
 
-**AUDIT:** Tier: ${tier} | IFC: ${ifcStr} | Convicção Média: ${cmPct}% | N: ${N} | sum(V): ${sumVStr} | Div: ${divFlag} | Conflito Crítico: ${conflitoCritico ? 'Sim' : 'Não'} | Veto: ${veto ? 'Ativado' : 'Desativado'}
+**AUDIT:** Tier: ${tier} | IFC: ${ifcStr} | Convicção Média: ${cmPct}% | N: ${N} | sum(V): ${sumVStr} | Div: ${divFlag} | Conflito Crítico: ${conflitoCritico ? 'Sim' : 'Não'} | Veto: ${veto ? 'Ativado' : 'Desativado'} | Qualidade Dados: ${qualStr}
 
 **📡 DADOS:** Preço: ${fmtP(preco)} | RSI(1h/1d): ${hasRsi1h ? tf1h.rsi.toFixed(1) : 'N/A'}/${hasRsi1d ? tf1d.rsi.toFixed(1) : 'N/A'} | Vol 24h (CEX/DEX): ${volCexStr}/${volDexStr} | OI: ${oiStr} | CVD: ${cvdStr} | L/S: ${lsStr}
 
@@ -2627,7 +3313,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 
 | Nível Técnico | Preço ($) | Justificativa Estrutural |
 | :--- | :--- | :--- |
-| Suporte 1 (Imediato) | ${fmtP(s1)} | ${atrOrigem} (${isSwing ? '1.2x' : '1.0x'}) |
+| Suporte 1 (Imediato) | ${fmtP(s1)} | ${atrOrigem} (${isSwing ? '1.2x' : '1.0x'})${pocRefStr} |
 | Suporte 2 (Estrutural) | ${fmtP(s2)} | ${atrOrigem} (${isSwing ? '2.6x' : '2.2x'}) |
 | Resistência 1 (Imediata) | ${fmtP(r1)} | ${atrOrigem} (${isSwing ? '1.2x' : '1.0x'}) |
 | Resistência 2 (Macro) | ${fmtP(r2)} | ${atrOrigem} (${isSwing ? '2.6x' : '2.2x'}) |
@@ -2641,7 +3327,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 - **Saída/Alvo 3 (Z3):** Preço: ${fmtP(t3)} | Realização: 30% | Liquidez: ${atrOrigem} (${isSwing ? '4.0x' : '3.2x'})
 
 **DERIVATIVOS / ALAVANCAGEM**
-- Posição: ${posDeriv} | Entrada: ${entDeriv} | SL: ${slDeriv} | TP: ${tpDeriv} | Risco/Alavancagem: ${levCap} | Gatilho/Invalidação: ${gatilhoDeriv} | Fundamentação: ${fundDeriv}
+- Posição: ${posDeriv} | Entrada: ${entDeriv} | SL: ${slDeriv} | TP: ${tpDeriv} | Risco/AlavANCAGEM: ${levCap} | Gatilho/Invalidação: ${gatilhoDeriv} | Fundamentação: ${fundDeriv}
 
 AVISO: Análise educacional baseada em modelagem matemática e probabilística. Criptoativos envolvem risco elevado.`;
         }
@@ -2651,14 +3337,15 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
                 aiToast('❌ BNSOL / WBETH');
                 return;
             }
-            if (globalCooldown > 0) { aiToast('⏳ Aguarde o tempo de recarga!'); return; }
+            if (globalCooldown > 0) { aiToast('⚠️ Aguarde 60s para a próxima análise'); return; }
             if (aiState.runningAnalysis) return;
 
             const normalizedMode = mode === 'swing' ? 'swing' : 'intraday';
             setSessionModeUI(normalizedMode);
             startGlobalCooldown();
 
-            aiToast('📡 Coletando dados...');
+            const hadCache = Boolean(readSmartCache(`bundle_${currentCrypto.symbol}`));
+            aiToast(hadCache ? '⚡ Usando cache local (48s)...' : '📡 Coletando dados...');
             await collectData(true);
 
             if (!aiState.structuredData) {
@@ -2691,9 +3378,9 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
             aiState.runningAnalysis = false;
         }
 
-        function copyRaw() { navigator.clipboard.writeText(aiState.rawDataText).then(() => aiToast('📋 Dados brutos copiados!')); }
+        function copyRaw() { navigator.clipboard.writeText(aiState.rawDataText).then(() => aiToast('🥷 Dica: cole o texto no chat de uma IA para ela lhe auxiliar na estratégia.')); }
         function downloadRaw() { const n = `${currentCrypto.symbol}_${aiState.reportMode}_dados_brutos.txt`; const b = new Blob([aiState.rawDataText], {type:'text/plain;charset=utf-8'}); const l = document.createElement('a'); l.href=URL.createObjectURL(b); l.download=n; l.click(); URL.revokeObjectURL(l.href); }
-        function copyResult() { navigator.clipboard.writeText(document.getElementById('resultBody').textContent).then(() => aiToast('📋 Relatório copiado!')); }
+        function copyResult() { navigator.clipboard.writeText(document.getElementById('resultBody').textContent).then(() => aiToast('🥷 Dica: cole o texto no chat de uma IA para ela lhe auxiliar na estratégia.')); }
 
         // =========================================================================
         // BACKUP: EXPORTAÇÃO E IMPORTAÇÃO DE TRADES
@@ -2793,8 +3480,8 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
             const btn = document.getElementById('btnAtualizarAPY');
             btn.textContent = '⏳...';
             
-            await fetchGlobalYields();
-            await fetchStakingPrices();
+            await fetchGlobalYields(true);
+            await fetchStakingPrices(true);
             selecionarMoedaStaking(false);
             
             stakingUpdateCooldown = 60;
