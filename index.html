@@ -593,7 +593,7 @@
                     <div class="metric-value text-red" id="dash-drawdown">-$0.00</div>
                 </div>
                 <div class="metric-card" id="cardRegistroLogs" onclick="abrirGraficosModal()" style="cursor: pointer; border: 1px solid var(--cy-border); background: var(--cy-surface); display: flex; flex-direction: column; justify-content: center; align-items: center; transition: all 0.2s;">
-                    <div class="metric-card" style="color: var(--cy-text); font-weight: 500; border: none; background: transparent; padding: 0; margin-bottom: 5px;">📊</div>
+                    <div style="color: var(--cy-text); font-weight: 500; padding: 0; margin-bottom: 5px;">📊</div>
                     <div class="metric-value" id="lblVerGraficos" style="font-size: 13px; color: var(--cy-muted); white-space: normal;">Ver Gráficos</div>
                 </div>
             </div>
@@ -1094,6 +1094,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
         };
 
         let salvarDadosTimeout = null;
+        let stakingBootLoaded = false;
 
         function formatarPar(input) {
             if (!input || !input.value) return;
@@ -1115,24 +1116,52 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 
         let globalYields = { BNSOL: '≈ 6.50%', WBETH: '≈ 3.00%' };
 
-        // ── CACHE LOCAL INTELIGENTE (TTL 45–50s) + DEDUPLICAÇÃO DE REQUISIÇÕES ──
-        const SMART_CACHE_TTL_MS = 48000; // 48s (dentro de 45–50s)
+        // ── CACHE LOCAL INTELIGENTE (TTL DIFERENCIADO + SWR + CIRCUIT BREAKER POR HOST) ──
+        const TTL_FAST_MS = 25000;      // Preços, book, aggTrades, 15m/1h
+        const TTL_MEDIUM_MS = 180000;   // OI hist, funding hist, 4h/1d/1w
+        const TTL_SLOW_MS = 900000;     // DefiLlama TVL/fees/stables/yields
+        const SMART_CACHE_TTL_MS = 48000;
         const smartCacheStore = new Map();
         const smartInflightStore = new Map();
+        const hostCircuitBreaker = new Map(); // host -> { openUntilMs, failures }
+
+        function getHostFromUrl(url) {
+            try { return new URL(url).hostname; } catch (e) { return 'default'; }
+        }
+
+        function isHostCircuitOpen(url) {
+            const host = getHostFromUrl(url);
+            const entry = hostCircuitBreaker.get(host);
+            if (!entry) return false;
+            if (Date.now() >= entry.openUntilMs) {
+                hostCircuitBreaker.delete(host);
+                return false;
+            }
+            return true;
+        }
+
+        function tripHostCircuit(url, backoffMs = 30000) {
+            const host = getHostFromUrl(url);
+            const prev = hostCircuitBreaker.get(host);
+            const failures = (prev ? prev.failures : 0) + 1;
+            const duration = Math.min(120000, backoffMs * Math.pow(1.5, Math.min(4, failures - 1)));
+            hostCircuitBreaker.set(host, { openUntilMs: Date.now() + duration, failures });
+        }
 
         function readSmartCache(key, allowStale = false) {
             const entry = smartCacheStore.get(key);
             if (!entry) return null;
             const age = Date.now() - entry.ts;
-            if (age <= entry.ttlMs) return entry.value;
-            if (allowStale) return entry.value;
+            if (age <= entry.ttlMs) return { value: entry.value, ageSec: Math.round(age / 1000), stale: false };
+            if (allowStale && age <= entry.ttlMs * 8) return { value: entry.value, ageSec: Math.round(age / 1000), stale: true };
             return null;
         }
 
         function writeSmartCache(key, value, ttlMs = SMART_CACHE_TTL_MS) {
-            smartCacheStore.set(key, { value, ts: Date.now(), ttlMs });
+            const entry = { value, ts: Date.now(), ttlMs };
+            smartCacheStore.set(key, entry);
             try {
-                sessionStorage.setItem('cy_smart_cache_' + key, JSON.stringify({ value, ts: Date.now(), ttlMs }));
+                sessionStorage.setItem('cy_smart_cache_' + key, JSON.stringify(entry));
             } catch (e) {}
         }
 
@@ -1145,7 +1174,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     const raw = sessionStorage.getItem(k);
                     if (!raw) continue;
                     const parsed = JSON.parse(raw);
-                    if (parsed && typeof parsed.ts === 'number' && (now - parsed.ts) <= (parsed.ttlMs || SMART_CACHE_TTL_MS) * 2) {
+                    if (parsed && typeof parsed.ts === 'number' && (now - parsed.ts) <= (parsed.ttlMs || SMART_CACHE_TTL_MS) * 8) {
                         smartCacheStore.set(k.replace('cy_smart_cache_', ''), parsed);
                     }
                 }
@@ -1153,10 +1182,36 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
         }
         hydrateSmartCacheFromSession();
 
+        // ── CÁLCULO CENTRALIZADO DE P&L DE TRADE ──
+        function calcularPnlTrade(trade) {
+            if (!trade || typeof trade !== 'object') {
+                return { fechado: false, totEnt: 0, totSai: 0, pnlBruto: 0, pnlLiq: 0, pnlPerc: 0, status: 'Aberto' };
+            }
+            const pEnt = parseFloat(trade.pEnt);
+            const pSai = parseFloat(trade.pSai);
+            const qtd = parseFloat(trade.qtd);
+            const taxa = parseFloat(trade.taxa) || 0;
+            const dir = trade.dir === 'Short' ? 'Short' : 'Long';
+
+            const validoEnt = Number.isFinite(pEnt) && pEnt > 0 && Number.isFinite(qtd) && qtd > 0;
+            const totEnt = validoEnt ? (pEnt * qtd) : 0;
+            const fechado = validoEnt && Number.isFinite(pSai) && pSai > 0;
+
+            if (!fechado) {
+                return { fechado: false, totEnt, totSai: 0, pnlBruto: 0, pnlLiq: 0, pnlPerc: 0, status: 'Aberto' };
+            }
+            const totSai = pSai * qtd;
+            const pnlBruto = dir === 'Long' ? (totSai - totEnt) : (totEnt - totSai);
+            const pnlLiq = pnlBruto - taxa;
+            const pnlPerc = totEnt > 0 ? (pnlBruto / totEnt) * 100 : 0;
+            const status = pnlLiq > 0 ? 'Lucro' : (pnlLiq < 0 ? 'Perda' : 'Empate');
+            return { fechado: true, totEnt, totSai, pnlBruto, pnlLiq, pnlPerc, status };
+        }
+
         async function fetchStakingPrices(forceRefresh = false) {
             const cacheKey = 'binance_ticker_price';
             const cached = !forceRefresh ? readSmartCache(cacheKey) : null;
-            const data = cached !== null ? cached : await safeFetchJson('https://api.binance.com/api/v3/ticker/price', 8000, 1, cacheKey);
+            const data = cached !== null ? cached.value : await safeFetchJson('https://api.binance.com/api/v3/ticker/price', 8000, 1, cacheKey, TTL_MEDIUM_MS);
             if (!Array.isArray(data)) return;
             data.forEach(t => {
                 if (!t || typeof t.symbol !== 'string') return;
@@ -1175,7 +1230,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
         async function fetchGlobalYields(forceRefresh = false) {
             const cacheKey = 'llama_yields_pools';
             const cached = !forceRefresh ? readSmartCache(cacheKey) : null;
-            const dYield = cached !== null ? cached : await safeFetchJson('https://yields.llama.fi/pools', 8000, 1, cacheKey);
+            const dYield = cached !== null ? cached.value : await safeFetchJson('https://yields.llama.fi/pools', 8000, 1, cacheKey, TTL_SLOW_MS);
             if (dYield && Array.isArray(dYield.data)) {
                 const pools = dYield.data;
                 
@@ -1226,8 +1281,6 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
         document.addEventListener('DOMContentLoaded', () => {
             exibirWarningInicial();
             configurarModoPrincipal();
-            fetchGlobalYields();
-            fetchStakingPrices();
         });
 
         let modoApenasLeitura = false;
@@ -1253,7 +1306,8 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             if (!Number.isNaN(tEnt) && !Number.isNaN(tSai) && tSai < tEnt) {
                 return 'Saída anterior à entrada';
             }
-            if (trade.pEnt > 0 && trade.pSai > 0 && trade.qtd > 0 && (!trade.dtEnt || !trade.dtSai)) {
+            const calc = calcularPnlTrade(trade);
+            if (calc.fechado && (!trade.dtEnt || !trade.dtSai)) {
                 return 'Data de entrada/saída ausente em trade fechado';
             }
             return null;
@@ -1270,29 +1324,19 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             );
             const preenchimento = isComplete ? '✅ Completo' : '⚠️ Incompleto';
             const alertaData = verificarInconsistenciaDatas(safeTrade);
-
-            const pEnt = parseFloat(safeTrade.pEnt) || 0;
-            const pSai = parseFloat(safeTrade.pSai) || 0;
-            const qtd = parseFloat(safeTrade.qtd) || 0;
-            const taxa = parseFloat(safeTrade.taxa) || 0;
             const dir = safeTrade.dir === 'Short' ? 'Short' : 'Long';
+            const calc = calcularPnlTrade(safeTrade);
 
             let pnlBrutoText = '-';
             let pnlLiqText = '-';
             let pnlPercText = '-';
             let resText = 'Aberto';
 
-            if (pEnt > 0 && qtd > 0 && pSai > 0) {
-                const totEnt = pEnt * qtd;
-                const totSai = pSai * qtd;
-                const pnlBruto = dir === 'Long' ? (totSai - totEnt) : (totEnt - totSai);
-                const pnlLiq = pnlBruto - taxa;
-                const pnlPerc = (pnlBruto / totEnt) * 100;
-
-                pnlBrutoText = (pnlBruto >= 0 ? '+$' : '-$') + Math.abs(pnlBruto).toFixed(2);
-                pnlLiqText = (pnlLiq >= 0 ? '+$' : '-$') + Math.abs(pnlLiq).toFixed(2);
-                pnlPercText = (pnlPerc >= 0 ? '+' : '') + pnlPerc.toFixed(2) + '%';
-                resText = pnlLiq > 0 ? '✅ Lucro' : (pnlLiq < 0 ? '❌ Perda' : '➖ Empate');
+            if (calc.fechado) {
+                pnlBrutoText = (calc.pnlBruto >= 0 ? '+$' : '-$') + Math.abs(calc.pnlBruto).toFixed(2);
+                pnlLiqText = (calc.pnlLiq >= 0 ? '+$' : '-$') + Math.abs(calc.pnlLiq).toFixed(2);
+                pnlPercText = (calc.pnlPerc >= 0 ? '+' : '') + calc.pnlPerc.toFixed(2) + '%';
+                resText = calc.pnlLiq > 0 ? '✅ Lucro' : (calc.pnlLiq < 0 ? '❌ Perda' : '➖ Empate');
             }
 
             const parStr = String(safeTrade.par || 'N/D');
@@ -1370,7 +1414,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             document.getElementById('dashboard').classList.add('active');
             
             carregarDados();
-            atualizarDashboard();
+            atualizarDashboard(true);
         }
 
         function desabilitarEdicao() {
@@ -1527,7 +1571,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
         function exportarRelatorioTXT() {
             document.getElementById('btnRegistroTrades').classList.remove('btn-glow-white');
             
-            atualizarDashboard();
+            atualizarDashboard(true);
             
             const dados = localStorage.getItem('cryptoTradesData'); let trades = [];
             try { trades = dados ? JSON.parse(dados) : []; if (!Array.isArray(trades)) trades = []; } catch(e) {}
@@ -1563,14 +1607,15 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             const dataStr = new Date().toISOString().slice(0, 10);
             const nomeArquivo = `Relatorio_Operacoes_${dataStr}.txt`;
             const blob = new Blob([texto], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
-            link.href = URL.createObjectURL(blob);
+            link.href = url;
             link.download = nomeArquivo;
             link.style.display = 'none';
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
-            URL.revokeObjectURL(link.href);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
         }
 
         let chartPnl = null;
@@ -1594,7 +1639,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             let trades = [];
             try { trades = dadosSalvos ? JSON.parse(dadosSalvos) : []; if (!Array.isArray(trades)) trades = []; } catch(e) {}
 
-            const tradesFechados = obterTradesOrdenadosCronologicamente(trades).filter(t => t && t.pEnt > 0 && t.pSai > 0 && t.qtd > 0);
+            const tradesFechados = obterTradesOrdenadosCronologicamente(trades).filter(t => calcularPnlTrade(t).fechado);
 
             let ganhos = 0;
             let perdas = 0;
@@ -1604,13 +1649,13 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             let pnlAcumulado = 0;
 
             tradesFechados.forEach((t, i) => {
-                let liq = (t.dir === 'Long' ? (t.pSai*t.qtd - t.pEnt*t.qtd) : (t.pEnt*t.qtd - t.pSai*t.qtd)) - (parseFloat(t.taxa)||0);
-                pnlAcumulado += liq;
+                const calc = calcularPnlTrade(t);
+                pnlAcumulado += calc.pnlLiq;
                 labelsPnl.push('T' + (i+1));
                 dataPnl.push(pnlAcumulado);
 
-                if (liq > 0) ganhos++;
-                else if (liq < 0) perdas++;
+                if (calc.pnlLiq > 0) ganhos++;
+                else if (calc.pnlLiq < 0) perdas++;
                 else empates++;
             });
 
@@ -1701,10 +1746,14 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 
             let linhaPreenchida = false;
             document.querySelectorAll('.trade-row').forEach(row => {
-                const pEnt = parseFloat(row.querySelector('.in-pent').value) || 0;
-                const pSai = parseFloat(row.querySelector('.in-psai').value) || 0;
-                const qtd = parseFloat(row.querySelector('.in-qtd').value) || 0;
-                if (pEnt > 0 && qtd > 0 && pSai > 0) {
+                const tradeObj = {
+                    dir: row.querySelector('.in-dir').value,
+                    pEnt: row.querySelector('.in-pent').value,
+                    pSai: row.querySelector('.in-psai').value,
+                    qtd: row.querySelector('.in-qtd').value,
+                    taxa: row.querySelector('.in-taxa').value
+                };
+                if (calcularPnlTrade(tradeObj).fechado) {
                     linhaPreenchida = true;
                 }
             });
@@ -1716,32 +1765,39 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
         }
 
         function calcularLinha(row) {
-            const dir = row.querySelector('.in-dir').value; const pEnt = parseFloat(row.querySelector('.in-pent').value) || 0;
-            const pSai = parseFloat(row.querySelector('.in-psai').value) || 0; const qtd = parseFloat(row.querySelector('.in-qtd').value) || 0;
+            const dir = row.querySelector('.in-dir').value;
+            const pEnt = parseFloat(row.querySelector('.in-pent').value) || 0;
+            const pSai = parseFloat(row.querySelector('.in-psai').value) || 0;
+            const qtd = parseFloat(row.querySelector('.in-qtd').value) || 0;
             const taxa = parseFloat(row.querySelector('.in-taxa').value) || 0;
-            const fTotEnt = row.querySelector('.out-totent'); const fTotSai = row.querySelector('.out-totsai');
-            const fPnlBruto = row.querySelector('.out-pnlbruto'); const fPnlLiq = row.querySelector('.out-pnlliq');
-            const fPnlPerc = row.querySelector('.out-pnlperc'); const fRes = row.querySelector('.out-res');
+            const fTotEnt = row.querySelector('.out-totent');
+            const fTotSai = row.querySelector('.out-totsai');
+            const fPnlBruto = row.querySelector('.out-pnlbruto');
+            const fPnlLiq = row.querySelector('.out-pnlliq');
+            const fPnlPerc = row.querySelector('.out-pnlperc');
+            const fRes = row.querySelector('.out-res');
 
             [fPnlBruto, fPnlLiq, fPnlPerc, fRes].forEach(el => el.className = el.className.replace(/text-green|text-red|text-neutral/g, ''));
 
+            const calc = calcularPnlTrade({ dir, pEnt, pSai, qtd, taxa });
+
             if (pEnt > 0 && qtd > 0) {
-                const totEnt = pEnt * qtd; fTotEnt.value = totEnt.toFixed(2);
-                if (pSai > 0) {
-                    const totSai = pSai * qtd; fTotSai.value = totSai.toFixed(2);
-                    let pnlBruto = dir === 'Long' ? (totSai - totEnt) : (totEnt - totSai);
-                    let pnlLiq = pnlBruto - taxa; let pnlPerc = (pnlBruto / totEnt) * 100;
-                    fPnlBruto.value = pnlBruto.toFixed(2); fPnlLiq.value = pnlLiq.toFixed(2); fPnlPerc.value = pnlPerc.toFixed(2) + '%';
-                    
-                    if (pnlLiq > 0) { fRes.value = 'Lucro'; [fPnlBruto, fPnlLiq, fPnlPerc, fRes].forEach(el => el.classList.add('text-green')); } 
-                    else if (pnlLiq < 0) { fRes.value = 'Perda'; [fPnlBruto, fPnlLiq, fPnlPerc, fRes].forEach(el => el.classList.add('text-red')); } 
-                    else { fRes.value = 'Empate'; [fPnlBruto, fPnlLiq, fPnlPerc, fRes].forEach(el => el.classList.add('text-neutral')); }
+                fTotEnt.value = calc.totEnt.toFixed(2);
+                if (calc.fechado) {
+                    fTotSai.value = calc.totSai.toFixed(2);
+                    fPnlBruto.value = calc.pnlBruto.toFixed(2);
+                    fPnlLiq.value = calc.pnlLiq.toFixed(2);
+                    fPnlPerc.value = calc.pnlPerc.toFixed(2) + '%';
+                    fRes.value = calc.status;
+                    if (calc.pnlLiq > 0) { [fPnlBruto, fPnlLiq, fPnlPerc, fRes].forEach(el => el.classList.add('text-green')); } 
+                    else if (calc.pnlLiq < 0) { [fPnlBruto, fPnlLiq, fPnlPerc, fRes].forEach(el => el.classList.add('text-red')); } 
+                    else { [fPnlBruto, fPnlLiq, fPnlPerc, fRes].forEach(el => el.classList.add('text-neutral')); }
                 } else { fTotSai.value = '-'; fPnlBruto.value = '-'; fPnlLiq.value = '-'; fPnlPerc.value = '-'; fRes.value = 'Aberto'; fRes.style.color = 'var(--cy-yellow)'; }
             } else { fTotEnt.value = ''; fTotSai.value = ''; fPnlBruto.value = ''; fPnlLiq.value = ''; fPnlPerc.value = ''; fRes.value = 'Aberto'; }
         }
 
-        function atualizarDashboard() {
-            if (!document.getElementById('dash-winrate') || document.getElementById('dashboard').style.display === 'none') return;
+        function atualizarDashboard(force = false) {
+            if (!document.getElementById('dash-winrate') || (!force && document.getElementById('dashboard').style.display === 'none')) return;
             const dadosSalvos = localStorage.getItem('cryptoTradesData'); let trades = [];
             try { trades = dadosSalvos ? JSON.parse(dadosSalvos) : []; if (!Array.isArray(trades)) trades = []; } catch(e) {}
 
@@ -1749,8 +1805,9 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 
             let tc = 0, v = 0, d = 0, sg = 0, sp = 0, ret = 0, maxD = 0, pico = 0, saldo = 0;
             tradesOrdenados.forEach(t => {
-                if (t && t.pEnt > 0 && t.pSai > 0 && t.qtd > 0) {
-                    let liq = (t.dir === 'Long' ? (t.pSai*t.qtd - t.pEnt*t.qtd) : (t.pEnt*t.qtd - t.pSai*t.qtd)) - (parseFloat(t.taxa)||0);
+                const calc = calcularPnlTrade(t);
+                if (calc.fechado) {
+                    const liq = calc.pnlLiq;
                     tc++; ret += liq; saldo += liq;
                     if (saldo > pico) pico = saldo; let draw = pico - saldo; if (draw > maxD) maxD = draw;
                     if (liq > 0) { v++; sg += liq; } else if (liq < 0) { d++; sp += Math.abs(liq); }
@@ -1779,7 +1836,8 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             document.querySelectorAll('.trade-row').forEach(row => {
                 trades.push({ dtEnt: row.querySelector('.in-dtEnt').value, dtSai: row.querySelector('.in-dtSai').value, par: row.querySelector('.in-par').value, dir: row.querySelector('.in-dir').value, tipo: row.querySelector('.in-tipo').value, pEnt: row.querySelector('.in-pent').value, pSai: row.querySelector('.in-psai').value, qtd: row.querySelector('.in-qtd').value, taxa: row.querySelector('.in-taxa').value, sl: row.querySelector('.in-sl').value, tp: row.querySelector('.in-tp').value, setup: row.querySelector('.in-setup').value, notas: row.querySelector('.in-notas').value });
             });
-            localStorage.setItem('cryptoTradesData', JSON.stringify(trades.reverse())); 
+            const armazenados = [...trades].reverse();
+            localStorage.setItem('cryptoTradesData', JSON.stringify(armazenados)); 
         }
 
         function carregarDados() {
@@ -1796,7 +1854,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 localStorage.removeItem('cryptoUltimaAnaliseIA');
                 localStorage.removeItem('cryptoUltimaAnaliseIA_intraday');
                 localStorage.removeItem('cryptoUltimaAnaliseIA_swing');
-                carregarDados(); atualizarDashboard();
+                carregarDados(); atualizarDashboard(true);
                 if(document.getElementById('registro').style.display === 'block' && !modoApenasLeitura){ adicionarLinha(); }
             });
         }
@@ -1813,13 +1871,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 salvarDadosTimeout = null;
             }
             salvarDados();
-            
-            const dashboard = document.getElementById('dashboard');
-            const originalDisplay = dashboard.style.display;
-            dashboard.style.display = 'block';
-            atualizarDashboard();
-            dashboard.style.display = originalDisplay;
-
+            atualizarDashboard(true);
             exportarRelatorioTXT();
             aiToast('✅ Histórico salvo e relatório atualizado!');
         }
@@ -1828,9 +1880,20 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
         // MOTOR MULTIAGENTE DETERMINÍSTICO (PRECISÃO E ESTRUTURA MULTIAGENTES)
         // =========================================================================
 
-        const ANALYSIS_COOLDOWN_SEC = 60; // Cooldown inteligente de 60s
-        let globalCooldown = 0;
+        const ANALYSIS_COOLDOWN_SEC = 60;
+        const cooldownByKey = new Map(); // `${symbol}:${mode}` -> expiresAtMs
         let globalCooldownTimer = null;
+
+        function getActiveCooldownSec(symbol = currentCrypto.symbol, mode = aiState.reportMode) {
+            const key = `${symbol}:${mode}`;
+            const exp = cooldownByKey.get(key) || 0;
+            const rem = Math.ceil((exp - Date.now()) / 1000);
+            if (rem <= 0) {
+                cooldownByKey.delete(key);
+                return 0;
+            }
+            return rem;
+        }
 
         function formatCooldownLabel(seconds) {
             const mins = Math.floor(seconds / 60);
@@ -1849,47 +1912,52 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             }
         }
 
-        function startGlobalCooldown() {
-            if (globalCooldown > 0) return;
-            globalCooldown = ANALYSIS_COOLDOWN_SEC;
-            
+        function syncCooldownUI() {
             const cardIntraday = document.getElementById('cardAnaliseIntraday');
             const cardSwing = document.getElementById('cardAnaliseSwing');
             const labelIntraday = document.getElementById('labelAnaliseIntraday');
             const labelSwing = document.getElementById('labelAnaliseSwing');
-            const origIntraday = 'Sessão Intraday';
-            const origSwing = 'Sessão Swing / Posição';
 
-            if (cardIntraday) cardIntraday.classList.add('disabled');
-            if (cardSwing) cardSwing.classList.add('disabled');
+            if (currentCrypto.symbol === 'BNSOLUSDT' || currentCrypto.symbol === 'WBETHUSDT') {
+                if (labelIntraday) labelIntraday.textContent = '❌';
+                if (labelSwing) labelSwing.textContent = '❌';
+                if (cardIntraday) cardIntraday.classList.add('disabled');
+                if (cardSwing) cardSwing.classList.add('disabled');
+                return;
+            }
 
-            const updateText = (seconds) => {
-                const text = `⏳ Aguarde (${formatCooldownLabel(seconds)})`;
-                if (labelIntraday) labelIntraday.textContent = text;
-                if (labelSwing) labelSwing.textContent = text;
-            };
+            const remIntra = getActiveCooldownSec(currentCrypto.symbol, 'intraday');
+            const remSwing = getActiveCooldownSec(currentCrypto.symbol, 'swing');
 
-            updateText(globalCooldown);
+            if (labelIntraday) {
+                labelIntraday.textContent = remIntra > 0 ? `⏳ Aguarde (${formatCooldownLabel(remIntra)})` : 'Sessão Intraday';
+            }
+            if (cardIntraday) {
+                cardIntraday.classList.toggle('disabled', remIntra > 0);
+            }
 
-            globalCooldownTimer = setInterval(() => {
-                globalCooldown--;
-                if (globalCooldown > 0) {
-                    updateText(globalCooldown);
-                } else {
-                    clearInterval(globalCooldownTimer);
-                    globalCooldown = 0;
-                    
-                    if (currentCrypto.symbol !== 'BNSOLUSDT' && currentCrypto.symbol !== 'WBETHUSDT') {
-                        if (labelIntraday) labelIntraday.textContent = origIntraday;
-                        if (labelSwing) labelSwing.textContent = origSwing;
-                        if (cardIntraday) cardIntraday.classList.remove('disabled');
-                        if (cardSwing) cardSwing.classList.remove('disabled');
-                    } else {
-                        if (labelIntraday) labelIntraday.textContent = '❌';
-                        if (labelSwing) labelSwing.textContent = '❌';
+            if (labelSwing) {
+                labelSwing.textContent = remSwing > 0 ? `⏳ Aguarde (${formatCooldownLabel(remSwing)})` : 'Sessão Swing / Posição';
+            }
+            if (cardSwing) {
+                cardSwing.classList.toggle('disabled', remSwing > 0);
+            }
+        }
+
+        function startCooldownForKey(symbol, mode, sec = ANALYSIS_COOLDOWN_SEC) {
+            const key = `${symbol}:${mode}`;
+            cooldownByKey.set(key, Date.now() + sec * 1000);
+            syncCooldownUI();
+
+            if (!globalCooldownTimer) {
+                globalCooldownTimer = setInterval(() => {
+                    syncCooldownUI();
+                    if (cooldownByKey.size === 0) {
+                        clearInterval(globalCooldownTimer);
+                        globalCooldownTimer = null;
                     }
-                }
-            }, 1000);
+                }, 1000);
+            }
         }
 
         const cryptoConfigs = {
@@ -1933,7 +2001,9 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
         };
 
         function setSessionModeUI(mode) {
-            aiState.reportMode = mode === 'swing' ? 'swing' : 'intraday';
+            const nextMode = mode === 'swing' ? 'swing' : 'intraday';
+            const modeChanged = aiState.reportMode !== nextMode;
+            aiState.reportMode = nextMode;
             const cardIntraday = document.getElementById('cardAnaliseIntraday');
             const cardSwing = document.getElementById('cardAnaliseSwing');
             const titleEl = document.getElementById('resultPanelTitle');
@@ -1943,6 +2013,14 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 titleEl.textContent = aiState.reportMode === 'swing'
                     ? '📑 Relatório — Swing / Posição (4H / 1D)'
                     : '📑 Relatório — Intraday (15m / 1H)';
+            }
+            // Reprocessamento local sem rede se já houver dados estruturados para o ativo atual
+            if (modeChanged && aiState.structuredData && aiState.structuredData.symbol === currentCrypto.symbol) {
+                const panel = document.getElementById('resultPanel');
+                const body = document.getElementById('resultBody');
+                if (panel && panel.classList.contains('visible') && body) {
+                    body.textContent = gerarRelatorioDeterministico(aiState.structuredData, aiState.reportMode);
+                }
             }
         }
 
@@ -1968,19 +2046,8 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             
             document.getElementById('cardAnaliseIntraday').style.pointerEvents = 'auto';
             document.getElementById('cardAnaliseSwing').style.pointerEvents = 'auto';
-            if (globalCooldown === 0) {
-                document.getElementById('labelAnaliseIntraday').textContent = 'Sessão Intraday';
-                document.getElementById('labelAnaliseSwing').textContent = 'Sessão Swing / Posição';
-                document.getElementById('cardAnaliseIntraday').classList.remove('disabled');
-                document.getElementById('cardAnaliseSwing').classList.remove('disabled');
-            } else {
-                const txt = `⏳ Aguarde (${formatCooldownLabel(globalCooldown)})`;
-                document.getElementById('labelAnaliseIntraday').textContent = txt;
-                document.getElementById('labelAnaliseSwing').textContent = txt;
-                document.getElementById('cardAnaliseIntraday').classList.add('disabled');
-                document.getElementById('cardAnaliseSwing').classList.add('disabled');
-            }
             setSessionModeUI('intraday');
+            syncCooldownUI();
 
             ['dex24h','tvl','stablecoins','stablecoinFlow','fees','feesStatus','oi','cvd','lsRatio','lsSplit','bookBid','bookAsk'].forEach(id => {
                 document.getElementById(id).innerHTML = '—';
@@ -2086,7 +2153,12 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
         async function safeFetchJson(url, timeoutMs = 8000, retries = 1, cacheKey = null, ttlMs = SMART_CACHE_TTL_MS) {
             const key = cacheKey || url;
             const freshCached = readSmartCache(key, false);
-            if (freshCached !== null) return freshCached;
+            if (freshCached !== null) return freshCached.value;
+
+            if (isHostCircuitOpen(url)) {
+                const staleOpen = readSmartCache(key, true);
+                return staleOpen !== null ? staleOpen.value : null;
+            }
 
             if (smartInflightStore.has(key)) {
                 return smartInflightStore.get(key);
@@ -2100,15 +2172,16 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                         const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
                         if (!res.ok) {
                             if (res.status === 429) {
+                                tripHostCircuit(url, 30000);
                                 const stale = readSmartCache(key, true);
-                                if (stale !== null) return stale;
+                                if (stale !== null) return stale.value;
                             }
                             if (attempt < retries && (res.status === 429 || res.status >= 500)) {
                                 await new Promise(r => setTimeout(r, 350 * (attempt + 1)));
                                 continue;
                             }
                             const staleFallback = readSmartCache(key, true);
-                            return staleFallback !== null ? staleFallback : null;
+                            return staleFallback !== null ? staleFallback.value : null;
                         }
                         const json = await res.json();
                         writeSmartCache(key, json, ttlMs);
@@ -2118,8 +2191,9 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                             await new Promise(r => setTimeout(r, 350 * (attempt + 1)));
                             continue;
                         }
+                        tripHostCircuit(url, 15000);
                         const staleFallback = readSmartCache(key, true);
-                        return staleFallback !== null ? staleFallback : null;
+                        return staleFallback !== null ? staleFallback.value : null;
                     } finally {
                         if (timer) clearTimeout(timer);
                     }
@@ -2280,7 +2354,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 pattern = dirSign > 0 ? 'Impulso Alta' : 'Impulso Baixa';
             }
 
-            const wickBias = (lowerWick - upperWick) / range; // +1 rejeição inf forte, -1 rejeição sup forte
+            const wickBias = (lowerWick - upperWick) / range;
 
             return {
                 open, high, low, close, range, body, bodyAbs,
@@ -2312,7 +2386,6 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 if (sumTot > 0) klineDeltaPct = ((sumBuy - (sumTot - sumBuy)) / sumTot) * 100;
             }
 
-            // Session VWAP (últimas 24 velas ou desde o início disponível)
             const vwapSlice = klines.slice(-Math.min(klines.length, 96));
             let pvSum = 0, vSum = 0;
             for (const c of vwapSlice) {
@@ -2324,7 +2397,6 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             }
             const vwap = vSum > 0 ? pvSum / vSum : null;
 
-            // Volume Profile simplificado (POC aproximado nos últimos 100 candles)
             const vpSlice = klines.slice(-Math.min(klines.length, 100));
             let pocPrice = null, maxBucketVol = -1;
             if (vpSlice.length > 0) {
@@ -2349,21 +2421,17 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 }
             }
 
-            // ATR% e volatilidade relativa
             const atr = calcATR(klines, 14);
             const price = closes[closes.length - 1];
             const atrPct = (atr !== null && price > 0) ? (atr / price) * 100 : null;
 
-            // Swing High/Low (20 candles anteriores)
             const recentLow = lows.length > 1 ? Math.min(...lows.slice(-21, -1)) : (lows[0] || price);
             const recentHigh = highs.length > 1 ? Math.max(...highs.slice(-21, -1)) : (highs[0] || price);
 
-            // Retornos percentuais recentes
             const ret1 = closes.length >= 2 && closes[closes.length - 2] > 0 ? ((price - closes[closes.length - 2]) / closes[closes.length - 2]) * 100 : null;
             const ret4 = closes.length >= 5 && closes[closes.length - 5] > 0 ? ((price - closes[closes.length - 5]) / closes[closes.length - 5]) * 100 : null;
             const ret24 = closes.length >= 25 && closes[closes.length - 25] > 0 ? ((price - closes[closes.length - 25]) / closes[closes.length - 25]) * 100 : null;
 
-            // Divergência RSI simples (últimas 14 velas)
             let rsiDivergence = 'Nenhuma';
             if (closes.length >= 30) {
                 const rsiPrev = calcRSI(closes.slice(0, -5), 14);
@@ -2421,22 +2489,21 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 document.getElementById('stakingWarningBox').style.display = 'block';
             }
             
-            if (!isInternal && globalCooldown > 0) { aiToast('⚠️ Aguarde 60s para a próxima análise'); return; }
-            if (aiState.collectingData) return; aiState.collectingData = true;
-            
-            if (!isInternal) startGlobalCooldown();
+            if (!isInternal && getActiveCooldownSec(currentCrypto.symbol, aiState.reportMode) > 0) { aiToast('⚠️ Aguarde 60s para a próxima análise'); return false; }
+            if (aiState.collectingData) return false; aiState.collectingData = true;
 
             const bundleKey = `bundle_${currentCrypto.symbol}`;
-            const cachedBundle = readSmartCache(bundleKey);
-            if (cachedBundle) {
-                aiState.structuredData = cachedBundle.structured;
-                aiState.rawDataText = cachedBundle.rawDataText;
-                const d = cachedBundle.structured;
+            const cachedBundle = readSmartCache(bundleKey, false);
+            if (cachedBundle && cachedBundle.value) {
+                const bv = cachedBundle.value;
+                aiState.structuredData = bv.structured;
+                aiState.rawDataText = bv.rawDataText;
+                const d = bv.structured;
                 document.getElementById('dex24h').textContent = d.cexVol > 0 ? fmtCompactUsd(d.cexVol) : '—';
                 document.getElementById('dex24hSub').textContent = `DEX: ${d.dexVol > 0 ? fmtCompactUsd(d.dexVol) : '—'}`;
                 document.getElementById('tvl').textContent = d.tvl > 0 ? fmtCompactUsd(d.tvl) : '—';
                 document.getElementById('stablecoins').textContent = d.stableMcap > 0 ? fmtCompactUsd(d.stableMcap) : '—';
-                document.getElementById('stablecoinFlow').innerHTML = cachedBundle.stableFlowHtml || '—';
+                document.getElementById('stablecoinFlow').innerHTML = bv.stableFlowHtml || '—';
                 document.getElementById('fees').textContent = d.fees > 0 ? fmtCompactUsd(d.fees) : '—';
                 document.getElementById('feesStatus').textContent = d.fees > 1500000 ? '🔥' : (d.fees > 0 ? '—' : '—');
                 document.getElementById('onchainSection').style.display = '';
@@ -2456,15 +2523,15 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 document.getElementById('bookBid').innerHTML = d.topBid !== null ? `<span style="color:var(--ai-green)">B: $${d.topBid}</span>` : '—';
                 document.getElementById('bookAsk').textContent = d.topAsk !== null ? `A: $${d.topAsk}` : '—';
                 document.getElementById('marketSection').style.display = '';
-                if (cachedBundle.tfRowsHtml) {
-                    document.getElementById('tfTableBody').innerHTML = cachedBundle.tfRowsHtml;
+                if (bv.tfRowsHtml) {
+                    document.getElementById('tfTableBody').innerHTML = bv.tfRowsHtml;
                     document.getElementById('tfSection').style.display = '';
                 }
                 document.getElementById('rawBody').textContent = aiState.rawDataText;
                 document.getElementById('rawPanel').style.display = '';
-                setStatus('connected', `Cache (48s) · Q:${d.dataQualityScore}%`);
+                setStatus('connected', `Cache (${cachedBundle.ageSec}s) · Q:${d.dataQualityScore}%`);
                 aiState.collectingData = false;
-                return;
+                return true;
             }
 
             setStatus('loading', `📡 Coletando dados ${currentCrypto.name}`);
@@ -2554,13 +2621,13 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 
             try {
                 const [dCex, dSpotTicker, dDex, dChain, dLlama, dChart, dFees] = await Promise.all([
-                    safeFetchJson(`https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=${currentCrypto.symbol}`, 8000, 1, `fapi_24hr_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://api.binance.com/api/v3/ticker/price?symbol=${currentCrypto.symbol}`, 8000, 1, `spot_price_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://api.llama.fi/overview/dexs/${slug}`, 8000, 1, `llama_dex_${slug}`),
-                    safeFetchJson('https://api.llama.fi/v2/chains', 8000, 1, 'llama_chains'),
-                    safeFetchJson('https://stablecoins.llama.fi/stablecoinchains', 8000, 1, 'llama_stable_chains'),
-                    safeFetchJson(`https://stablecoins.llama.fi/stablecoincharts/${encodeURIComponent(currentCrypto.llama)}`, 8000, 1, `llama_stable_chart_${currentCrypto.llama}`),
-                    safeFetchJson(`https://api.llama.fi/overview/fees/${slug}`, 8000, 1, `llama_fees_${slug}`)
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=${currentCrypto.symbol}`, 8000, 1, `fapi_24hr_${currentCrypto.symbol}`, TTL_FAST_MS),
+                    safeFetchJson(`https://api.binance.com/api/v3/ticker/price?symbol=${currentCrypto.symbol}`, 8000, 1, `spot_price_${currentCrypto.symbol}`, TTL_FAST_MS),
+                    safeFetchJson(`https://api.llama.fi/overview/dexs/${slug}`, 8000, 1, `llama_dex_${slug}`, TTL_SLOW_MS),
+                    safeFetchJson('https://api.llama.fi/v2/chains', 8000, 1, 'llama_chains', TTL_SLOW_MS),
+                    safeFetchJson('https://stablecoins.llama.fi/stablecoinchains', 8000, 1, 'llama_stable_chains', TTL_SLOW_MS),
+                    safeFetchJson(`https://stablecoins.llama.fi/stablecoincharts/${encodeURIComponent(currentCrypto.llama)}`, 8000, 1, `llama_stable_chart_${currentCrypto.llama}`, TTL_SLOW_MS),
+                    safeFetchJson(`https://api.llama.fi/overview/fees/${slug}`, 8000, 1, `llama_fees_${slug}`, TTL_SLOW_MS)
                 ]);
 
                 if (dCex) {
@@ -2641,19 +2708,19 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     rBookTicker, rOI, rAggTrades, rDepth5, rDepth100, rSpotDepth,
                     rPremium, rFundingHist, rTopPos, rTaker, rOiHist, rGlobalLs, rTopAcc
                 ] = await Promise.all([
-                    safeFetchJson(`https://fapi.binance.com/fapi/v1/ticker/bookTicker?symbol=${currentCrypto.symbol}`, 8000, 1, `fapi_book_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${currentCrypto.symbol}`, 8000, 1, `fapi_oi_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://fapi.binance.com/fapi/v1/aggTrades?symbol=${currentCrypto.symbol}&limit=1000`, 8000, 1, `fapi_agg_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://fapi.binance.com/fapi/v1/depth?symbol=${currentCrypto.symbol}&limit=5`, 8000, 1, `fapi_d5_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://fapi.binance.com/fapi/v1/depth?symbol=${currentCrypto.symbol}&limit=100`, 8000, 1, `fapi_d100_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://api.binance.com/api/v3/depth?symbol=${currentCrypto.symbol}&limit=100`, 8000, 1, `spot_d100_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${currentCrypto.symbol}`, 8000, 1, `fapi_prem_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://fapi.binance.com/fapi/v1/fundingRate?symbol=${currentCrypto.symbol}&limit=24`, 8000, 1, `fapi_fund_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol=${currentCrypto.symbol}&period=5m&limit=1`, 8000, 1, `fapi_toppos_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://fapi.binance.com/futures/data/takerlongshortRatio?symbol=${currentCrypto.symbol}&period=5m&limit=12`, 8000, 1, `fapi_taker_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://fapi.binance.com/futures/data/openInterestHist?symbol=${currentCrypto.symbol}&period=1h&limit=24`, 8000, 1, `fapi_oihist_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=${currentCrypto.symbol}&period=5m&limit=1`, 8000, 1, `fapi_gls_${currentCrypto.symbol}`),
-                    safeFetchJson(`https://fapi.binance.com/futures/data/topLongShortAccountRatio?symbol=${currentCrypto.symbol}&period=5m&limit=1`, 8000, 1, `fapi_topacc_${currentCrypto.symbol}`)
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/ticker/bookTicker?symbol=${currentCrypto.symbol}`, 8000, 1, `fapi_book_${currentCrypto.symbol}`, TTL_FAST_MS),
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${currentCrypto.symbol}`, 8000, 1, `fapi_oi_${currentCrypto.symbol}`, TTL_FAST_MS),
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/aggTrades?symbol=${currentCrypto.symbol}&limit=1000`, 8000, 1, `fapi_agg_${currentCrypto.symbol}`, TTL_FAST_MS),
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/depth?symbol=${currentCrypto.symbol}&limit=5`, 8000, 1, `fapi_d5_${currentCrypto.symbol}`, TTL_FAST_MS),
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/depth?symbol=${currentCrypto.symbol}&limit=100`, 8000, 1, `fapi_d100_${currentCrypto.symbol}`, TTL_FAST_MS),
+                    safeFetchJson(`https://api.binance.com/api/v3/depth?symbol=${currentCrypto.symbol}&limit=100`, 8000, 1, `spot_d100_${currentCrypto.symbol}`, TTL_FAST_MS),
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${currentCrypto.symbol}`, 8000, 1, `fapi_prem_${currentCrypto.symbol}`, TTL_FAST_MS),
+                    safeFetchJson(`https://fapi.binance.com/fapi/v1/fundingRate?symbol=${currentCrypto.symbol}&limit=24`, 8000, 1, `fapi_fund_${currentCrypto.symbol}`, TTL_MEDIUM_MS),
+                    safeFetchJson(`https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol=${currentCrypto.symbol}&period=5m&limit=1`, 8000, 1, `fapi_toppos_${currentCrypto.symbol}`, TTL_FAST_MS),
+                    safeFetchJson(`https://fapi.binance.com/futures/data/takerlongshortRatio?symbol=${currentCrypto.symbol}&period=5m&limit=12`, 8000, 1, `fapi_taker_${currentCrypto.symbol}`, TTL_FAST_MS),
+                    safeFetchJson(`https://fapi.binance.com/futures/data/openInterestHist?symbol=${currentCrypto.symbol}&period=1h&limit=24`, 8000, 1, `fapi_oihist_${currentCrypto.symbol}`, TTL_MEDIUM_MS),
+                    safeFetchJson(`https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=${currentCrypto.symbol}&period=5m&limit=1`, 8000, 1, `fapi_gls_${currentCrypto.symbol}`, TTL_FAST_MS),
+                    safeFetchJson(`https://fapi.binance.com/futures/data/topLongShortAccountRatio?symbol=${currentCrypto.symbol}&period=5m&limit=1`, 8000, 1, `fapi_topacc_${currentCrypto.symbol}`, TTL_FAST_MS)
                 ]);
 
                 if (rPremium) {
@@ -2811,9 +2878,9 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 report.push('\n🌐 Análise Técnica Multitimeframe:');
                 const tbody = document.getElementById('tfTableBody'); tbody.innerHTML = '';
 
-                const tfPairs = [['15m','15m'],['1h','1h'],['4h','4h'],['1d','1d'],['1w','1w']];
+                const tfPairs = [['15m','15m',320,TTL_FAST_MS],['1h','1h',320,TTL_FAST_MS],['4h','4h',300,TTL_MEDIUM_MS],['1d','1d',280,TTL_MEDIUM_MS],['1w','1w',240,TTL_MEDIUM_MS]];
                 const klineResults = await Promise.all(
-                    tfPairs.map(([, tf]) => safeFetchJson(`https://fapi.binance.com/fapi/v1/klines?symbol=${currentCrypto.symbol}&interval=${tf}&limit=500`, 8000, 1, `fapi_klines_${currentCrypto.symbol}_${tf}`))
+                    tfPairs.map(([, tf, lim, ttl]) => safeFetchJson(`https://fapi.binance.com/fapi/v1/klines?symbol=${currentCrypto.symbol}&interval=${tf}&limit=${lim}`, 8000, 1, `fapi_klines_${currentCrypto.symbol}_${tf}`, ttl))
                 );
 
                 const anatomyLines = [];
@@ -2872,7 +2939,6 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                     anatomyLines.forEach(line => report.push(`- ${line}`));
                 }
 
-                // Qualidade da coleta (0-100%)
                 const checks = [
                     structured.cexVol > 0,
                     structured.oi !== null,
@@ -2891,6 +2957,16 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 document.getElementById('tfSection').style.display = '';
             } catch(e) { report.push(`Erro: ${e.message}`); }
 
+            const hasAnyMarketData = Boolean(
+                structured.markPrice || structured.spotPrice || structured.topBid ||
+                Object.keys(structured.timeframes).length > 0 || structured.cexVol > 0
+            );
+            if (!hasAnyMarketData) {
+                aiState.collectingData = false;
+                setStatus('error', 'Falha na coleta');
+                return false;
+            }
+
             aiState.structuredData = structured;
             aiState.rawDataText = report.join('\n');
             document.getElementById('rawBody').textContent = aiState.rawDataText;
@@ -2902,9 +2978,10 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 rawDataText: aiState.rawDataText,
                 stableFlowHtml,
                 tfRowsHtml
-            });
+            }, TTL_FAST_MS);
             
             aiState.collectingData = false;
+            return true;
         }
 
         // =========================================================================
@@ -2953,7 +3030,6 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 else if (preco > 0) { atrBase = preco * 0.015; atrOrigem = '1.5% ref'; }
             }
 
-            // [Ag1 - 👽 Técnico EMAs] — precisão multitimeframe em EMAs (9, 21, 50, 200) + inclinação/distância
             let ag1 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado' };
             const hasAnyEma = [ema9, ema21, ema50, ema200, macroTf.ema21, macroTf.ema50, macroTf.ema200].some(v => typeof v === 'number' && Number.isFinite(v) && v > 0);
             if (preco > 0 && hasAnyEma) {
@@ -3000,7 +3076,6 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 }
             }
 
-            // [Ag2 - 🐸 Price Action] — anatomia de candles (+API), pavios, engolfo, BB position, VWAP/POC e amplitude
             let ag2 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado' };
             const candleRef = isSwing ? d.candle4h : d.candle1h;
             const anatomyMap = d.candleAnatomyApi || {};
@@ -3067,7 +3142,6 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 }
             }
 
-            // [Ag3 - 👾 Volume/VSA] — CEX/DEX, TVL/Stables/Fees, CVD, Whales, OI Δ1h/Δ24h, Taker, Book ±0.25%/±1%/100 e VWAPs de livro
             let ag3 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado' };
             const hasFlowMetric = (d.cvd !== null) || (d.cexVol > 0) || (d.dexVol > 0) || (d.oi !== null) || (d.nearFutImb !== null) || (d.takerBuySellRatio !== null);
             if (hasFlowMetric) {
@@ -3113,7 +3187,6 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 };
             }
 
-            // [Ag4 - 🤖 Momentum/RSI] — RSI multitimeframe (15m, 1h, 4h, 1d), divergências, ATR%, delta de candle e anatomia (+API)
             let ag4 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado' };
             const rsiVals = [execTf.rsi, baseTf.rsi, macroTf.rsi, tf1d.rsi].filter(v => typeof v === 'number' && Number.isFinite(v));
             if (hasRsiBase || rsiVals.length > 0) {
@@ -3148,7 +3221,6 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 };
             }
 
-            // Contagem prévia para critério objetivo de Veto do Ag5 (>= 2 de 3 gatilhos)
             const agentesPre = [ag1, ag2, ag3, ag4];
             const validosPre = agentesPre.filter(a => a.valid);
             const ifcPre = validosPre.length > 0 ? (validosPre.reduce((acc, a) => acc + (a.dir * a.conv), 0) / validosPre.length) : 0;
@@ -3163,7 +3235,6 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
             const gatilhosVeto = [g1_lsExtremoContraIfc, g2_divCritica, g3_liqImbalance].filter(Boolean).length;
             const veto = gatilhosVeto >= 2;
 
-            // [Ag5 - 👹 Teoria dos Jogos/Veto] — L/S pos/acc/global, funding vs avg24h, basis index/spot-fut, spread e regime temporal
             let ag5 = { valid: false, dir: 0, conv: 0.0, resumo: 'Dado indisponível — peso anulado' };
             if (ls !== null || typeof d.isWeekend === 'boolean') {
                 const fdsLabel = d.isWeekend ? `fim de semana (${d.sessionUtc})` : d.sessionUtc;
@@ -3190,7 +3261,6 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 };
             }
 
-            // Precisão interna completa (sem arredondar etapas intermediárias)
             const agentes = [ag1, ag2, ag3, ag4, ag5];
             const validos = agentes.filter(a => a.valid);
             const N = validos.length;
@@ -3215,13 +3285,11 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
                 tier = 'Consenso Forte';
             }
 
-            // Passo A — Conflito Crítico
             const hasBullHighConv = validos.some(a => a.dir === 1 && a.conv >= 0.70);
             const hasBearHighConv = validos.some(a => a.dir === -1 && a.conv >= 0.70);
             const conflitoCritico = (cmFrac >= 0.65 && hasBullHighConv && hasBearHighConv && absIfc < 0.25);
             const scoreA = conflitoCritico ? Math.min(5.50, Math.max(0.00, scoreBase - 1.50)) : scoreBase;
 
-            // Passo B — Veto do Agente 5
             const scoreFinal = veto ? Math.min(5.00, Math.max(0.00, scoreA - 2.00)) : scoreA;
 
             const divCritica = veto || conflitoCritico || g2_divCritica;
@@ -3328,7 +3396,7 @@ TG9h5eFwZ5AyHx2iWe267ZJ9R6HB24TitQ</div>
 - **Saída/Alvo 3 (Z3):** Preço: ${fmtP(t3)} | Realização: 30% | Liquidez: ${atrOrigem} (${isSwing ? '4.0x' : '3.2x'})
 
 **DERIVATIVOS / ALAVANCAGEM**
-- Posição: ${posDeriv} | Entrada: ${entDeriv} | SL: ${slDeriv} | TP: ${tpDeriv} | Risco/AlavANCAGEM: ${levCap} | Gatilho/Invalidação: ${gatilhoDeriv} | Fundamentação: ${fundDeriv}
+- Posição: ${posDeriv} | Entrada: ${entDeriv} | SL: ${slDeriv} | TP: ${tpDeriv} | Risco/Alavancagem: ${levCap} | Gatilho/Invalidação: ${gatilhoDeriv} | Fundamentação: ${fundDeriv}
 
 AVISO: Análise educacional baseada em modelagem matemática e probabilística. Criptoativos envolvem risco elevado.`;
         }
@@ -3338,21 +3406,22 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
                 aiToast('❌ BNSOL / WBETH');
                 return;
             }
-            if (globalCooldown > 0) { aiToast('⚠️ Aguarde 60s para a próxima análise'); return; }
+            const normalizedMode = mode === 'swing' ? 'swing' : 'intraday';
+            if (getActiveCooldownSec(currentCrypto.symbol, normalizedMode) > 0) { aiToast('⚠️ Aguarde 60s para a próxima análise'); return; }
             if (aiState.runningAnalysis) return;
 
-            const normalizedMode = mode === 'swing' ? 'swing' : 'intraday';
             setSessionModeUI(normalizedMode);
-            startGlobalCooldown();
 
-            const hadCache = Boolean(readSmartCache(`bundle_${currentCrypto.symbol}`));
-            aiToast(hadCache ? '⚡ Usando cache local (48s)...' : '📡 Coletando dados...');
-            await collectData(true);
+            const cachedBundle = readSmartCache(`bundle_${currentCrypto.symbol}`, false);
+            aiToast(cachedBundle ? `⚡ Usando cache local (${cachedBundle.ageSec}s)...` : '📡 Coletando dados...');
+            const ok = await collectData(true);
 
-            if (!aiState.structuredData) {
+            if (!ok || !aiState.structuredData) {
                 aiToast('❌ Não foi possível obter dados para gerar o relatório.');
                 return;
             }
+
+            startCooldownForKey(currentCrypto.symbol, normalizedMode, ANALYSIS_COOLDOWN_SEC);
 
             aiState.runningAnalysis = true;
             const activeCard = document.getElementById(normalizedMode === 'swing' ? 'cardAnaliseSwing' : 'cardAnaliseIntraday');
@@ -3379,9 +3448,29 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
             aiState.runningAnalysis = false;
         }
 
-        function copyRaw() { navigator.clipboard.writeText(aiState.rawDataText).then(() => aiToast('🥷 Dica: cole o texto no chat de uma IA para ela lhe auxiliar na estratégia.')); }
-        function downloadRaw() { const n = `${currentCrypto.symbol}_${aiState.reportMode}_dados_brutos.txt`; const b = new Blob([aiState.rawDataText], {type:'text/plain;charset=utf-8'}); const l = document.createElement('a'); l.href=URL.createObjectURL(b); l.download=n; l.click(); URL.revokeObjectURL(l.href); }
-        function copyResult() { navigator.clipboard.writeText(document.getElementById('resultBody').textContent).then(() => aiToast('🥷 Dica: cole o texto no chat de uma IA para ela lhe auxiliar na estratégia.')); }
+        function copyTextSafe(text, fallbackMsg) {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                navigator.clipboard.writeText(text).then(() => aiToast(fallbackMsg)).catch(() => {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    document.body.appendChild(ta);
+                    ta.select();
+                    try { document.execCommand('copy'); aiToast(fallbackMsg); } catch (e) { aiToast('❌ Falha ao copiar'); }
+                    document.body.removeChild(ta);
+                });
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                document.body.appendChild(ta);
+                ta.select();
+                try { document.execCommand('copy'); aiToast(fallbackMsg); } catch (e) { aiToast('❌ Falha ao copiar'); }
+                document.body.removeChild(ta);
+            }
+        }
+
+        function copyRaw() { copyTextSafe(aiState.rawDataText, '🥷 Dica: cole o texto no chat de uma IA para ela lhe auxiliar na estratégia.'); }
+        function downloadRaw() { const n = `${currentCrypto.symbol}_${aiState.reportMode}_dados_brutos.txt`; const b = new Blob([aiState.rawDataText], {type:'text/plain;charset=utf-8'}); const url = URL.createObjectURL(b); const l = document.createElement('a'); l.href=url; l.download=n; l.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+        function copyResult() { copyTextSafe(document.getElementById('resultBody').textContent, '🥷 Dica: cole o texto no chat de uma IA para ela lhe auxiliar na estratégia.'); }
 
         // =========================================================================
         // BACKUP: EXPORTAÇÃO E IMPORTAÇÃO DE TRADES
@@ -3397,15 +3486,16 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
             const dataStr = new Date().toISOString().slice(0, 10);
             const nomeArquivo = `Backup_Trades_Ultravision_${dataStr}.json`;
             const blob = new Blob([dados], { type: 'application/json;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
             
             const link = document.createElement('a');
-            link.href = URL.createObjectURL(blob);
+            link.href = url;
             link.download = nomeArquivo;
             link.style.display = 'none';
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
-            URL.revokeObjectURL(link.href);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
             
             aiToast('✅ Backup exportado com sucesso!');
         }
@@ -3439,7 +3529,7 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
                     mostrarConfirmacao('Isto substituirá TODOS os seus registros atuais pelos do arquivo de backup. Deseja continuar?', () => {
                         localStorage.setItem('cryptoTradesData', JSON.stringify(jsonDados));
                         carregarDados();
-                        atualizarDashboard();
+                        atualizarDashboard(true);
                         aiToast('📥 Backup importado com sucesso!');
                         document.getElementById('importBackupFile').value = '';
                     });
@@ -3459,10 +3549,14 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
         let stakingUpdateCooldown = 0;
         let stakingUpdateInterval = null;
 
-        function abrirCalculadoraStaking() {
+        async function abrirCalculadoraStaking() {
             const modal = document.getElementById('stakingModal');
             modal.classList.add('active');
             modal.style.display = 'flex';
+            if (!stakingBootLoaded) {
+                stakingBootLoaded = true;
+                await Promise.all([fetchGlobalYields(false), fetchStakingPrices(false)]);
+            }
             selecionarMoedaStaking(true);
         }
 
@@ -3479,11 +3573,17 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
             }
 
             const btn = document.getElementById('btnAtualizarAPY');
+            btn.disabled = true;
             btn.textContent = '⏳...';
             
             await fetchGlobalYields(true);
             await fetchStakingPrices(true);
             selecionarMoedaStaking(false);
+
+            if (stakingUpdateInterval) {
+                clearInterval(stakingUpdateInterval);
+                stakingUpdateInterval = null;
+            }
             
             stakingUpdateCooldown = 60;
             btn.textContent = `⏳ ${stakingUpdateCooldown}s`;
@@ -3496,6 +3596,8 @@ AVISO: Análise educacional baseada em modelagem matemática e probabilística. 
                     btn.textContent = `⏳ ${stakingUpdateCooldown}s`;
                 } else {
                     clearInterval(stakingUpdateInterval);
+                    stakingUpdateInterval = null;
+                    btn.disabled = false;
                     btn.textContent = '🔄 Atualizar APY';
                     btn.style.opacity = '1';
                     btn.style.cursor = 'pointer';
